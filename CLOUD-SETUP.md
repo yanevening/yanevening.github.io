@@ -4,9 +4,9 @@
 2. 在 Authentication 中启用 Email 登录，保留邮箱验证。把 Site URL 设置为 `https://yanevening.github.io/`，并把同一地址加入 Redirect URLs。
 3. 当前使用管理员创建的邮箱账号。在 Authentication → Sign In / Providers 关闭 **Allow new users to sign up**。在 Authentication → Users → Add user → Create new user 中填写邮箱和初始密码，确认用户身份后勾选 **Auto confirm user**。该操作不发送邮件。
 4. 把项目 URL 和 Publishable key 填入 [cloud-config.js](cloud-config.js)。GitHub Pages 会公开这个配置文件，请使用 `sb_publishable_*` 公钥。
-5. 用两个不同账号验收。在第一个账号完成一道题并保存编程草稿，再用另一浏览器登录同一账号，检查错题和草稿是否同步。切换到第二个账号，检查其记录是否独立。
+5. 用两个不同账号验收。在第一个账号完成一道题，再用另一浏览器登录同一账号，检查答题进度是否同步。切换到第二个账号，检查其记录是否独立。
 
-账号同步涵盖客观题答案、错题状态、公开样例作答状态和编程草稿。访客原有数据保留在本机，登录后可在账号菜单里导入，已有的账号记录优先。自行导入的题库和题目隐藏设置仍保存在当前浏览器。
+账号同步涵盖客观题答案和错题状态。访客原有答题数据保留在本机，登录后可在账号菜单里导入，已有的账号记录优先。自行导入的题库和题目隐藏设置仍保存在当前浏览器。
 
 账号角色使用 [权限迁移](supabase/migrations/20261126000000_account_roles.sql)。普通用户同步自己的练习记录。管理员在账号中心管理其他账号的角色和启用状态。新账号默认是普通用户，停用账号的云端读写会被数据库拒绝。管理员自己的角色和状态由数据库保护，可由其他管理员调整。
 
@@ -48,6 +48,6 @@
 }
 ```
 
-- `id` 采用 1–32 位数字字符串。题号 `label` 和标题用于展示。学科或章节变动时，原题的 ID 始终保留，答题记录和草稿通过 ID 关联。内置题 ID 已预留，一个 ID 冲突会拒绝整批写入。
-- 题型可填 `SINGLE_CHOICE`、`MULTIPLE_CHOICE`、`TRUE_FALSE`、`PROGRAM_FILL_IN`、`PROGRAMMING` 或 `IMPORTED_REVIEW`。填空答案使用 `blankAnswers` 字符串数组。Java 编程题提供 `samples` 数组，每组含字符串 `input` 和 `output`。
+- `id` 采用 1–32 位数字字符串。题号 `label` 和标题用于展示。学科或章节变动时，原题的 ID 始终保留，答题记录通过 ID 关联。内置题和已下架题的 ID 均已预留，一个 ID 冲突会拒绝整批写入。
+- 题型可填 `SINGLE_CHOICE`、`MULTIPLE_CHOICE`、`TRUE_FALSE`、`PROGRAM_FILL_IN` 或 `IMPORTED_REVIEW`。填空答案使用 `blankAnswers` 字符串数组。
 - 图文题可提供 `blocks` 数组。文字、代码和小标题使用 `{ "kind": "text", "text": "…" }`，其中 `kind` 也可为 `code` 或 `heading`。图片用 `{ "kind": "image", "src": "data:image/png;base64,…", "alt": "图示说明" }`，支持 PNG 和 JPEG。单张图编码后最多 1,800,000 字符，单题在数据库中的正文最多 2 MiB。首页只下载共享题摘要，打开一道题才读取其正文和配图。

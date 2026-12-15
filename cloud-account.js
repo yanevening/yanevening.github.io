@@ -3,7 +3,7 @@ import { cloudConfig } from "./cloud-config.js?v=20261124"
 const configured = Boolean(cloudConfig.url && cloudConfig.publishableKey)
 const answerKey = "ptaPracticeAnswers_2121133349609480192"
 const cachePrefix = "pta-pages:cloud:"
-const recordPattern = /^(answer|draft):[0-9]{1,32}$/
+const recordPattern = /^answer:[0-9]{1,32}$/
 const read = key => {
   try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
 }
@@ -69,10 +69,6 @@ export function readAccountRecords(kind) {
   }))
 }
 
-export function readAccountDraft(id) {
-  return read(cache + "draft:" + id)?.payload ?? null
-}
-
 export function saveAccountRecord(kind, id, payload) {
   const key = cache + kind + ":" + id
   const previous = read(key)
@@ -94,6 +90,7 @@ function scheduleSync(delay) {
 
 async function push() {
   const pending = records(cache).flatMap(key => {
+    if (!recordPattern.test(key.slice(cache.length))) return []
     const serialized = localStorage.getItem(key)
     let entry
     try { entry = JSON.parse(serialized) } catch { return [] }
@@ -122,7 +119,7 @@ async function pull(changed) {
   while (true) {
     const query = client.from("practice_records")
       .select("record_key,payload,edited_at")
-      .eq("user_id", account.id).order("record_key").limit(100)
+      .eq("user_id", account.id).like("record_key", "answer:%").order("record_key").limit(100)
     if (cursor) query.gt("record_key", cursor)
     const { data, error } = await query
     if (error) throw error
@@ -164,7 +161,7 @@ async function sync({ download = false } = {}) {
           if (changed.length) window.dispatchEvent(new CustomEvent("practice-records-updated", { detail: changed }))
         }
       }
-      const pending = records(cache).some(key => read(key)?.pending)
+      const pending = records(cache).some(key => recordPattern.test(key.slice(cache.length)) && read(key)?.pending)
       status(pending ? "待同步" : "已同步")
       if (pending) scheduleSync(750)
       return true
@@ -179,10 +176,6 @@ async function sync({ download = false } = {}) {
   finally { if (syncTask === task) syncTask = null }
 }
 
-export async function syncAccountDraft() {
-  return sync()
-}
-
 export function refreshPracticeRecords() {
   if (canUseSite()) return sync({ download: true })
 }
@@ -194,24 +187,6 @@ function guestRecords() {
     if (recordPattern.test("answer:" + id) && payload && typeof payload === "object" && !Array.isArray(payload)) {
       entries.set("answer:" + id, payload)
     }
-  }
-  const draftIds = new Set([
-    ...records("codingProblem_").map(key => key.slice("codingProblem_".length)),
-    ...records("pta-pages:draft:").map(key => key.slice("pta-pages:draft:".length)),
-  ])
-  for (const id of draftIds) {
-    if (!recordPattern.test("draft:" + id)) continue
-    const cached = read("codingProblem_" + id)
-    const saved = read("pta-pages:draft:" + id)
-    const detail = saved?.detail
-    const program = detail?.programmingSubmissionDetail
-    const useSaved = typeof program?.program === "string" &&
-      !(Date.parse(cached?.saveAt) > 0 && Date.parse(cached.saveAt) > Date.parse(saved.saveAt))
-    const draft = useSaved ? {
-      ...program, testData: detail.customTestData?.content,
-      customExpected: cached?.customExpected, expectedOutput: cached?.expectedOutput,
-    } : cached
-    if (typeof draft?.program === "string") entries.set("draft:" + id, draft)
   }
   return entries
 }
@@ -279,7 +254,7 @@ export async function initCloudAccount() {
       $("cloud-account-permissions").textContent = profile?.enabled === false
         ? "请联系管理员恢复账号使用权限。"
         : profile?.role === "admin" ? "同步个人记录，并管理站点账号的角色和状态。"
-        : "同步自己的答题进度、错题和代码草稿。"
+        : "同步自己的答题进度和错题。"
       const active = profile?.enabled === true
       $("cloud-account-enter").hidden = !active || !loginRoute
       $("cloud-account-enter").href = destinationUrl()

@@ -1,10 +1,16 @@
-import { bankConnection } from "./cloud-account.js?v=curriculum-20261215"
+import { bankConnection } from "./cloud-account.js?v=search-20261215"
 
 const table = "shared_practice_questions"
 const questionId = /^\d{1,32}$/
 const imageData = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
 const choiceTypes = new Set(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE"])
-const types = new Set([...choiceTypes, "PROGRAM_FILL_IN", "PROGRAMMING", "IMPORTED_REVIEW"])
+const types = new Set([...choiceTypes, "PROGRAM_FILL_IN", "IMPORTED_REVIEW"])
+const programmingTypes = new Set(["programming", "编程题"])
+export function isProgrammingQuestion(item) {
+  return [item.type, item.typeLabel, item.sourceType].some(value =>
+    typeof value === "string" && programmingTypes.has(value.trim().toLowerCase()))
+}
+
 let catalogRequest
 let catalog
 
@@ -33,7 +39,8 @@ export function refreshSharedQuestions() {
       if (cursor) query.gt("id", cursor)
       const { data, error } = await query
       if (error) throw new Error("共享题库暂时无法加载", { cause: error })
-      summaries.push(...data.map(({ id, summary }) => ({ ...summary, id, shared: true })))
+      summaries.push(...data.filter(({ summary }) => !isProgrammingQuestion(summary))
+        .map(({ id, summary }) => ({ ...summary, id, shared: true })))
       if (data.length < 100) break
       cursor = data.at(-1).id
     }
@@ -64,6 +71,7 @@ function text(value, label, limit, required = true) {
 
 export function normalizeSharedQuestion(item, defaults = {}) {
   if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("题目必须为 JSON 对象")
+  if (isProgrammingQuestion(item)) throw new Error("编程题已下架，无法发布")
   const id = item.id ?? item.pid
   if (typeof id !== "string" || !questionId.test(id)) throw new Error("题目 ID 必须是 1–32 位数字字符串")
   const subject = text(item.subject === "" || item.subject == null ? defaults.subject : item.subject, "学科", 60)
@@ -110,30 +118,16 @@ export function normalizeSharedQuestion(item, defaults = {}) {
   if (type === "PROGRAM_FILL_IN") {
     question.blankAnswers = (item.blankAnswers ?? []).map(answer => text(answer, "填空答案", 2000))
   }
-  if (type === "PROGRAMMING") {
-    if ((item.language ?? "Java").toLowerCase() !== "java") throw new Error("在线编程题目前仅支持 Java")
-    if (!Array.isArray(item.samples) || !item.samples.length || item.samples.length > 20) {
-      throw new Error("Java 编程题须提供 1–20 组公开样例")
-    }
-    question.sampleOnly = true
-    if (item.samples.some(sample => typeof sample.input !== "string" || typeof sample.output !== "string")) {
-      throw new Error("样例输入和预期输出都须为字符串")
-    }
-    question.problemConfig = { programmingProblemConfig: {
-      codeSizeLimit: 16, timeLimit: 400, memoryLimit: 65536, stackSizeLimit: 8192,
-      exampleTestDatas: item.samples.map(({ input, output }) => ({ input, output })),
-    } }
-  }
   return question
 }
 
 export async function publishSharedQuestions(entries) {
   const { client } = bankConnection()
-  const rows = entries.map(({ id, subject, chapter, title, label, type, score, sampleOnly, ...detail }) => ({
+  const rows = entries.map(({ id, subject, chapter, title, label, type, score, ...detail }) => ({
     id,
-    summary: { subject, chapter, title, label, type, score, sampleOnly,
+    summary: { subject, chapter, title, label, type, score,
       searchable: [detail.content, ...(detail.blocks ?? []).map(block => block.text || block.alt || "")].join(" ").slice(0, 12000) },
-    question: { id, subject, chapter, title, label, type, score, sampleOnly, ...detail },
+    question: { id, subject, chapter, title, label, type, score, ...detail },
   }))
   const { error } = await client.from(table).insert(rows)
   if (error?.code === "23505") throw new Error("有题目 ID 已发布或与内置题目重复。本批未写入，请检查题目 ID。")
