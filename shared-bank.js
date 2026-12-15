@@ -1,4 +1,4 @@
-import { bankConnection } from "./cloud-account.js?v=search-20261215"
+import { bankConnection } from "./cloud-account.js?v=collections-20261215"
 
 const table = "shared_practice_questions"
 const questionId = /^\d{1,32}$/

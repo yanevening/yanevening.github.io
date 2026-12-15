@@ -1,8 +1,8 @@
-import { api } from "./pages-api.js?v=search-20261215"
-import { initCloudAccount, signedIn, readAccountRecords,
+import { api } from "./pages-api.js?v=collections-20261215"
+import { initCloudAccount, readAccountEntries,
          saveAccountRecord, refreshPracticeRecords,
-         canManageBank } from "./cloud-account.js?v=search-20261215"
-import { refreshSharedQuestions } from "./shared-bank.js?v=search-20261215"
+         canManageBank } from "./cloud-account.js?v=collections-20261215"
+import { refreshSharedQuestions } from "./shared-bank.js?v=collections-20261215"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
 const requestedProblemId = practiceQuery.get("problemSetProblemId")
@@ -54,8 +54,10 @@ const PRACTICE_TYPES = {
 }
 const practiceScope = practiceQuery.get("scope") || ""
 const practiceKeyword = practiceQuery.get("q") || ""
+const practiceSubject = practiceQuery.get("subject") || ""
 const chapterName = problem => problem.chapter || "未分类"
 const subjectName = problem => problem.subject || "Java"
+const subjectUrl = subject => "/?" + new URLSearchParams({ page: "subject", subject })
 
 const searchKey = value => value.normalize("NFKC").toLowerCase().replace(/[‐‑‒–—−]/g, "-")
 function searchProblems(problems, keyword) {
@@ -80,10 +82,11 @@ function searchUrl(keyword) {
   return value ? "/?" + new URLSearchParams({ q: value }) : "/"
 }
 
-function practiceLink(problem, scope = practiceScope, keyword = practiceKeyword) {
+function practiceLink(problem, scope = practiceScope, keyword = practiceKeyword, subject = practiceSubject) {
   const query = new URLSearchParams({ page: "review", problemSetProblemId: problem.id })
   if (scope) query.set("scope", scope)
   if (scope === "browse" && keyword.trim()) query.set("q", keyword.trim())
+  if (scope === "subject" && subject) query.set("subject", subject)
   return "/?" + query
 }
 
@@ -161,23 +164,31 @@ function initSearch() {
   if (home && practiceKeyword.trim()) showSearch()
 }
 
-const practiceKey = `ptaPracticeAnswers_${PSID}`
 let practiceAnswers = {}
+let answerEntries = {}
+let favoriteEntries = {}
 function loadPracticeAnswers() {
-  if (signedIn()) {
-    practiceAnswers = readAccountRecords("answer")
-    return
-  }
-  try {
-    const stored = JSON.parse(localStorage.getItem(practiceKey))
-    if (stored && typeof stored === "object" && !Array.isArray(stored)) practiceAnswers = stored
-  } catch {}
+  answerEntries = readAccountEntries("answer")
+  practiceAnswers = Object.fromEntries(Object.entries(answerEntries).map(([id, entry]) => [id, entry.payload]))
+  favoriteEntries = readAccountEntries("favorite")
 }
-function savePracticeAnswer(id) {
+function savePracticeAnswer(problem, answer, outcome) {
+  const payload = { answer, outcome, title: problem.title, label: problem.label }
   try {
-    if (signedIn()) saveAccountRecord("answer", id, practiceAnswers[id])
-    else localStorage.setItem(practiceKey, JSON.stringify(practiceAnswers))
+    answerEntries[problem.id] = saveAccountRecord("answer", problem.id, payload)
+    practiceAnswers[problem.id] = payload
   } catch { toast("作答记录未保存，浏览器存储不可用") }
+}
+const isFavorite = id => favoriteEntries[id]?.payload?.saved === true
+
+function setFavorite(id, saved, title, label) {
+  try {
+    favoriteEntries[id] = saveAccountRecord("favorite", id, { saved, title, label })
+    return true
+  } catch {
+    toast("收藏状态未保存，浏览器存储不可用")
+    return false
+  }
 }
 const getPracticeProblems = async () => {
   const { problems } = await api("GET", `/api/problem-sets/${PSID}/exam-problem-list`)
@@ -194,6 +205,8 @@ const practiceGroup = (problems, currentId) => {
     return problems.filter(problem => problem.id === currentId)
   }
   if (practiceScope === "wrong") return problems.filter(p => p.id === currentId || practiceOutcome(p) === "wrong")
+  if (practiceScope === "favorites") return problems.filter(p => p.id === currentId || isFavorite(p.id))
+  if (practiceScope === "subject") return problems.filter(p => p.id === currentId || subjectName(p) === practiceSubject)
   if (Object.hasOwn(PRACTICE_TYPES, practiceScope)) return problems.filter(p => p.type === practiceScope || p.id === currentId)
   return problems
 }
@@ -256,6 +269,28 @@ async function loadPracticeHome() {
   if (!$("page-body").querySelector(".practice-dashboard")) $("page-status").textContent = "正在加载题库…"
   try {
     const problems = await getPracticeProblems()
+    const bySubject = new Map()
+    for (const problem of problems) {
+      const name = subjectName(problem)
+      if (!bySubject.has(name)) bySubject.set(name, [])
+      bySubject.get(name).push(problem)
+    }
+    const subjectCards = [...bySubject].map(([name, items]) => {
+      const { done } = practiceProgress(items)
+      const first = items.find(item => !hasPracticeAnswer(item)) || items[0]
+      const chapters = new Set(items.map(chapterName)).size
+      return `<section class="practice-card practice-deck">
+        <div class="practice-deck-head">
+          <h3>${escapeHtml(name)}</h3><span class="practice-deck-rate">${percent(done, items.length)}%</span>
+        </div>
+        <p>${chapters} 个章节 · 已答 ${done} / ${items.length} 题</p>
+        ${progressBar(done, items.length)}
+        <div class="practice-deck-foot subject-actions">
+          <a class="btn primary" href="${escapeHtml(practiceLink(first, "subject", "", name))}">${done ? "继续练习" : "开始练习"}</a>
+          <a class="btn" href="${escapeHtml(subjectUrl(name))}">查看题目</a>
+        </div>
+      </section>`
+    }).join("")
     const all = practiceProgress(problems)
     const remain = Math.max(0, problems.length - all.done)
     const accuracy = percent(all.correct, all.correct + all.wrong)
@@ -298,6 +333,10 @@ async function loadPracticeHome() {
     }).join("")
     $("page-status").textContent = ""
     $("page-body").innerHTML = `
+      <section class="subject-collections" aria-labelledby="subject-collections-title">
+        <h2 id="subject-collections-title" class="practice-section-title">选择学科</h2>
+        ${subjectCards ? `<div class="practice-decks">${subjectCards}</div>` : "<p>暂无可练习的学科。</p>"}
+      </section>
       <section class="practice-dashboard">
         <section class="practice-card practice-perf-card">
           <div class="practice-perf-head">
@@ -354,6 +393,82 @@ async function loadPracticeHome() {
   }
 }
 
+const beijingTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+})
+
+function questionCell(id, problem, payload, scope = "") {
+  const parts = problem
+    ? [problem.label, problem.title]
+    : [payload?.label, payload?.title || `已隐藏或下架的题目 · ${id}`]
+  const title = escapeHtml(parts.filter(Boolean).join(" · "))
+  return problem ? `<a href="${escapeHtml(practiceLink(problem, scope))}">${title}</a>` : title
+}
+
+async function loadRecords() {
+  try {
+    const catalog = new Map((await getPracticeProblems().catch(() => [])).map(problem => [problem.id, problem]))
+    const rows = Object.entries(answerEntries)
+      .filter(([, entry]) => entry.payload?.answer != null || entry.payload?.sampleRun)
+      .sort(([, a], [, b]) => (Date.parse(b.edited_at) || 0) - (Date.parse(a.edited_at) || 0))
+    $("page-status").textContent = rows.length ? "" : "暂无刷题记录，答完题后会显示在这里。"
+    $("page-body").innerHTML = `<div class="exam-table-wrap"><table class="exam-table records-table" aria-label="刷题记录">
+      <thead><tr><th scope="col">题目</th><th scope="col">结果</th><th scope="col">更新时间（北京时间）</th></tr></thead>
+      <tbody>${rows.map(([id, entry]) => {
+        const payload = entry.payload
+        const outcome = payload.outcome || (payload.sampleWrong ? "wrong" : "")
+        const result = outcome === "correct" ? "正确" : outcome === "wrong" ? "错误" : "已作答"
+        const timestamp = Date.parse(entry.edited_at)
+        const time = timestamp > 0 ? `<time datetime="${new Date(timestamp).toISOString()}">${beijingTime.format(timestamp)}</time>` : "未记录"
+        return `<tr><td>${questionCell(id, catalog.get(id), payload)}</td>
+          <td><span class="record-result ${outcome === "correct" || outcome === "wrong" ? outcome : ""}">${result}</span></td>
+          <td>${time}</td></tr>`
+      }).join("")}</tbody></table></div>`
+  } catch (error) {
+    $("page-status").textContent = "读取刷题记录失败：" + error.message
+  }
+}
+
+async function loadFavorites() {
+  try {
+    const catalog = new Map((await getPracticeProblems().catch(() => [])).map(problem => [problem.id, problem]))
+    const rows = Object.entries(favoriteEntries).filter(([id]) => isFavorite(id))
+      .sort(([, a], [, b]) => (Date.parse(b.edited_at) || 0) - (Date.parse(a.edited_at) || 0))
+    $("page-status").textContent = rows.length ? `已收藏 ${rows.length} 道题` : "暂无收藏，可在答题页收藏题目。"
+    $("page-body").innerHTML = `<ul class="favorite-list">${rows.map(([id, { payload }]) =>
+      `<li class="practice-card"><span>${questionCell(id, catalog.get(id), payload, "favorites")}</span>
+        <button class="btn" type="button" data-remove-favorite="${escapeHtml(id)}">取消收藏</button></li>`
+    ).join("")}</ul>`
+  } catch (error) {
+    $("page-status").textContent = "读取收藏失败：" + error.message
+  }
+}
+
+async function loadSubject() {
+  try {
+    const questions = (await getPracticeProblems()).filter(problem => subjectName(problem) === practiceSubject)
+    const { done } = practiceProgress(questions)
+    const chapters = new Map()
+    for (const question of questions) {
+      const chapter = chapterName(question)
+      if (!chapters.has(chapter)) chapters.set(chapter, [])
+      chapters.get(chapter).push(question)
+    }
+    $("page-status").textContent = questions.length ? `已答 ${done} / ${questions.length} 题` : "这个学科暂无题目。"
+    $("page-body").innerHTML = `<div class="subject-chapters">${[...chapters].map(([chapter, items]) =>
+      `<section class="practice-card subject-chapter">
+        <h2>${escapeHtml(chapter)}</h2>
+        <ul class="practice-found">${items.map(problem => `<li><a href="${escapeHtml(practiceLink(problem, "subject"))}">
+          <span class="practice-found-label">${escapeHtml(problem.label)}</span><strong>${escapeHtml(problem.title)}</strong></a></li>`
+        ).join("")}</ul>
+      </section>`
+    ).join("")}</div>`
+  } catch (error) {
+    $("page-status").textContent = "读取学科题目失败：" + error.message
+  }
+}
+
 async function loadProblems() {
   $("page-status").textContent = "正在加载题目…"
   try {
@@ -380,6 +495,13 @@ async function loadProblems() {
 
 
 $("page-body").addEventListener("click", event => {
+  const favoriteButton = event.target.closest("[data-remove-favorite]")
+  if (favoriteButton) {
+    const id = favoriteButton.dataset.removeFavorite
+    const saved = favoriteEntries[id]?.payload
+    if (saved && setFavorite(id, false, saved.title, saved.label)) void loadFavorites()
+    return
+  }
   const button = event.target.closest("[data-delete-problem]")
   if (!button) return
   const row = button.closest(".exam-problem-row")
@@ -427,10 +549,9 @@ function openBankImport(shared) {
     <form id="import-problems-form" class="import-form">
       <label for="import-problems-files">选择题库 JSON</label>
       <input id="import-problems-files" type="file" accept=".json,application/json" multiple required>
-      ${shared ? `<label>默认学科<input name="subject" maxlength="60" placeholder="如 数据库"></label>
-        <label>默认章节<input name="chapter" maxlength="100" placeholder="如 SQL 查询"></label>
-        <p>支持 PTA 导出或含 <code>questions</code> 数组的 JSON。题目可单独指定学科和章节，留空时使用本表单填写的值。题目 ID 必须为唯一的 1–32 位数字字符串，发布后所有启用账号可见。</p>`
-        : "<p>可多选 PTA 导出文件。文件需包含 <code>meta</code>、<code>count</code> 和 <code>items</code>。</p>"}
+      <label>默认学科<input name="subject" maxlength="60" placeholder="如 数据库"></label>
+      <label>默认章节<input name="chapter" maxlength="100" placeholder="如 SQL 查询"></label>
+      <p>支持 PTA 导出或含 <code>questions</code> 数组的 JSON。题目未指定学科和章节时，使用此处填写的值。${shared ? "发布后所有启用账号可见。" : "本机题库只在当前浏览器显示。"}</p>
       <p id="import-problems-error" role="alert" hidden></p>
       <div class="modal-actions">
         <button class="btn primary" id="btn-import-confirm" type="submit">${shared ? "发布" : "导入"}</button>
@@ -460,7 +581,7 @@ function openBankImport(shared) {
         } catch {
           throw new Error(`${file.name} 无法读取为 JSON`)
         }
-        if (shared && Array.isArray(parsed?.questions)) {
+        if (Array.isArray(parsed?.questions)) {
           if (!parsed.questions.length) throw new Error(`${file.name} 没有题目`)
           items.push(...parsed.questions)
           continue
@@ -485,10 +606,10 @@ function openBankImport(shared) {
         for (const item of parsed.items) items.push({ ...item, sourceType })
       }
       if (!items.length || items.length > 100) throw new Error("每批须有 1–100 道题")
-      const defaults = shared ? {
-        subject: form.elements.namedItem("subject").value,
-        chapter: form.elements.namedItem("chapter").value,
-      } : {}
+      const defaults = {
+        subject: form.elements.namedItem("subject").value.trim(),
+        chapter: form.elements.namedItem("chapter").value.trim(),
+      }
       const { imported, total } = await api("POST", `/api/problem-sets/${PSID}/${shared ? "publish-problems" : "import-problems"}`, { items, defaults })
       if (form.isConnected) $("modal").hidden = true
       await loadProblems()
@@ -526,6 +647,9 @@ async function loadReviewProblem() {
     const blanks = problem.blankAnswers || []
     const canAnswer = isChoice || blanks.length > 0
     const typeLabel = PRACTICE_TYPES[problem.type] || problem.typeLabel || "题目"
+    const back = practiceScope === "subject" ? [subjectUrl(practiceSubject), "返回学科题集"]
+      : practiceScope === "favorites" ? ["/?page=favorites", "返回收藏"]
+      : practiceScope === "browse" ? [searchUrl(practiceKeyword), "返回搜索"] : ["/", "返回首页"]
     $("page-title").textContent = `${problem.label} ${typeLabel}`
     document.title = $("page-title").textContent + " · PTA 刷题"
     $("page-status").textContent = ""
@@ -536,6 +660,7 @@ async function loadReviewProblem() {
         ${problem.score == null ? "" : `<span class="practice-score-pill">${escapeHtml(problem.score)} 分</span>`}
         <span class="practice-label-pill">${escapeHtml(problem.label)}</span>
         ${problem.chapter ? `<span class="practice-chapter-pill">${escapeHtml(subjectName(problem))} · ${escapeHtml(problem.chapter)}</span>` : ""}
+        <button id="toggle-favorite" class="btn favorite-toggle" type="button" aria-pressed="false">收藏题目</button>
       </header>
       ${problem.blocks?.length ? `<div class="review-stem">${renderQuestionBlocks(problem.blocks)}</div>`
         : `<p class="review-stem">${escapeHtml(problem.content)}</p>`}
@@ -562,13 +687,30 @@ async function loadReviewProblem() {
     </section>
     <nav class="practice-card review-nav" aria-label="切题">
       ${previous ? `<a class="btn review-nav-prev" href="${practiceLink(previous)}">← 上一题</a>` : '<button class="btn review-nav-prev" type="button" disabled>← 上一题</button>'}
-      <a class="btn review-nav-home" href="${practiceScope === "browse" ? escapeHtml(searchUrl(practiceKeyword)) : "/"}">${practiceScope === "browse" ? "返回搜索" : "返回首页"}</a>
+      <a class="btn review-nav-home" href="${escapeHtml(back[0])}">${back[1]}</a>
       ${nextControl}
     </nav>`
 
     const progress = $("review-answer-progress")
     renderAnswerProgress(progress, problems, index)
-    window.addEventListener("practice-records-updated", () => renderAnswerProgress(progress, problems, index))
+    const favoriteButton = $("toggle-favorite")
+    function updateFavoriteButton() {
+      const saved = isFavorite(problem.id)
+      favoriteButton.setAttribute("aria-pressed", String(saved))
+      favoriteButton.textContent = saved ? "★ 已收藏" : "☆ 收藏题目"
+    }
+    updateFavoriteButton()
+    favoriteButton.onclick = () => {
+      const saved = !isFavorite(problem.id)
+      if (setFavorite(problem.id, saved, problem.title, problem.label)) {
+        updateFavoriteButton()
+        toast(saved ? "已收藏题目" : "已取消收藏")
+      }
+    }
+    window.addEventListener("practice-records-updated", ({ detail }) => {
+      if (detail.includes("favorite:" + problem.id)) updateFavoriteButton()
+      if (detail.some(key => key.startsWith("answer:"))) renderAnswerProgress(progress, problems, index)
+    })
     if (canAnswer) {
       const form = $("review-answer")
       const explanation = $("page-body").querySelector(".question-explanation")
@@ -618,8 +760,7 @@ async function loadReviewProblem() {
         const answer = isChoice && !isMultiple ? values[0] : values
         const outcome = markAnswer(answer)
         if (explanation) explanation.open = true
-        practiceAnswers[problem.id] = { answer, outcome }
-        savePracticeAnswer(problem.id)
+        savePracticeAnswer(problem, answer, outcome)
         renderAnswerProgress(progress, problems, index)
       }
     }
@@ -676,11 +817,15 @@ async function bootExamPage(title, navId, load) {
 }
 
 const accessReady = await initCloudAccount()
+const page = practiceQuery.get("page")
 if (accessReady) {
   loadPracticeAnswers()
   const refreshLists = () => {
     if ($("page-body").querySelector(".practice-dashboard")) void loadPracticeHome()
     if ($("page-body").querySelector(".exam-problems")) void loadProblems()
+    if (page === "records") void loadRecords()
+    if (page === "favorites") void loadFavorites()
+    if (page === "subject") void loadSubject()
   }
   window.addEventListener("practice-records-updated", () => {
     loadPracticeAnswers()
@@ -688,17 +833,23 @@ if (accessReady) {
   })
   window.addEventListener("shared-bank-updated", refreshLists)
 }
-const page = practiceQuery.get("page")
 if (!accessReady || page === "login") {
   document.title = "登录 · PTA 刷题"
 } else {
   initSearch()
+  if (canManageBank()) $("nav-problems").querySelector("span").textContent = "题库管理"
   if (page === "review" || (!page && requestedProblemId)) {
     void bootExamPage("练习", "nav-home", loadReviewProblem)
   } else if (page === "problems") {
     $("btn-import-problems").hidden = false
     $("btn-publish-problems").hidden = !canManageBank()
-    void bootExamPage("题目列表", "nav-problems", loadProblems)
+    void bootExamPage(canManageBank() ? "题库管理" : "题库", "nav-problems", loadProblems)
+  } else if (page === "records") {
+    void bootExamPage("刷题记录", "nav-records", loadRecords)
+  } else if (page === "favorites") {
+    void bootExamPage("收藏题目", "nav-favorites", loadFavorites)
+  } else if (page === "subject") {
+    void bootExamPage(practiceSubject || "学科题集", "nav-home", loadSubject)
   } else if (page === "rankings") {
     void bootExamPage("排名", "nav-rankings", loadRankings)
   } else {

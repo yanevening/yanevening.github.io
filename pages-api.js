@@ -1,6 +1,6 @@
-import { canUseSite, canManageBank } from "./cloud-account.js?v=search-20261215"
+import { canUseSite, canManageBank } from "./cloud-account.js?v=collections-20261215"
 import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
-         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=search-20261215"
+         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=collections-20261215"
 
 const bankRoutes = "/api/problem-sets/2121133349609480192"
 const storagePrefix = "pta-pages:"
@@ -18,7 +18,7 @@ function write(key, value) {
 }
 
 async function loadBank() {
-  bankRequest ??= fetch("/questions.json?v=search-20261215").then(response => {
+  bankRequest ??= fetch("/questions.json?v=collections-20261215").then(response => {
     if (!response.ok) throw new Error("题库加载失败")
     return response.json()
   }).catch(error => {
@@ -45,7 +45,9 @@ function summary({ id, label, title, type, score, subject, chapter, content, blo
   return { id, label, title, type, score, subject, chapter, shared, searchable }
 }
 
-function importedQuestion(item) {
+function importedQuestion(item, defaults) {
+  if (!item || typeof item !== "object") throw new Error("题目必须为 JSON 对象")
+  if (item.id != null) return normalizeSharedQuestion(item, defaults)
   if (isProgrammingQuestion(item)) throw new Error("编程题已下架，无法导入")
   if (!/^\d{1,32}$/.test(item.pid)) throw new Error("pid 必须是数字字符串")
   const content = item.stem.trim()
@@ -65,6 +67,8 @@ function importedQuestion(item) {
   return {
     id: item.pid, label: ["string", "number"].includes(typeof item.qno) ? String(item.qno).trim().slice(0, 64) || "未编号" : "未编号",
     type, title: content.split(/\r?\n/, 1)[0].slice(0, 100), content,
+    subject: typeof item.subject === "string" && item.subject.trim() ? item.subject.trim().slice(0, 60) : defaults.subject,
+    chapter: typeof item.chapter === "string" && item.chapter.trim() ? item.chapter.trim().slice(0, 100) : defaults.chapter,
     score: item.score, options, correctAnswer,
     typeLabel: typeof item.typeLabel === "string" ? item.typeLabel : "",
   }
@@ -98,12 +102,18 @@ export async function api(method, url, body) {
     return publishSharedQuestions(rows)
   }
   if (path === bankRoutes + "/import-problems" && method === "POST") {
+    if (!Array.isArray(body?.items) || !body.items.length || body.items.length > 100) {
+      throw new Error("每批须有 1–100 道题")
+    }
     const all = await questions()
     const state = read("questions", { added: [], deleted: [] })
     const ids = new Set(all.map(problem => problem.id))
     const added = body.items.map((item, index) => {
       try {
-        const problem = importedQuestion(item)
+        const problem = importedQuestion(item, {
+          subject: body.defaults?.subject || "本机题库",
+          chapter: body.defaults?.chapter || "未分类",
+        })
         if (ids.has(problem.id)) throw new Error("题目 ID 已存在")
         ids.add(problem.id)
         return problem

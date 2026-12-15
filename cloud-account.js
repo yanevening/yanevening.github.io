@@ -3,7 +3,7 @@ import { cloudConfig } from "./cloud-config.js?v=20261124"
 const configured = Boolean(cloudConfig.url && cloudConfig.publishableKey)
 const answerKey = "ptaPracticeAnswers_2121133349609480192"
 const cachePrefix = "pta-pages:cloud:"
-const recordPattern = /^answer:[0-9]{1,32}$/
+const recordPattern = /^(answer|favorite):[0-9]{1,32}$/
 const read = key => {
   try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
 }
@@ -61,11 +61,11 @@ export function signedIn() {
   return Boolean(account)
 }
 
-export function readAccountRecords(kind) {
+export function readAccountEntries(kind) {
   const prefix = cache + kind + ":"
   return Object.fromEntries(records(prefix).flatMap(key => {
     const entry = read(key)
-    return entry ? [[key.slice(prefix.length), entry.payload]] : []
+    return entry ? [[key.slice(prefix.length), entry]] : []
   }))
 }
 
@@ -73,9 +73,11 @@ export function saveAccountRecord(kind, id, payload) {
   const key = cache + kind + ":" + id
   const previous = read(key)
   const editedAt = new Date(Math.max(Date.now(), (Date.parse(previous?.edited_at) || 0) + 1)).toISOString()
-  localStorage.setItem(key, JSON.stringify({ payload, edited_at: editedAt, pending: true }))
+  const entry = { payload, edited_at: editedAt, pending: true }
+  localStorage.setItem(key, JSON.stringify(entry))
   status("待同步")
   scheduleSync(750)
+  return entry
 }
 
 function status(message) {
@@ -119,7 +121,8 @@ async function pull(changed) {
   while (true) {
     const query = client.from("practice_records")
       .select("record_key,payload,edited_at")
-      .eq("user_id", account.id).like("record_key", "answer:%").order("record_key").limit(100)
+      .eq("user_id", account.id).or("record_key.like.answer:%,record_key.like.favorite:%")
+      .order("record_key").limit(100)
     if (cursor) query.gt("record_key", cursor)
     const { data, error } = await query
     if (error) throw error
@@ -129,7 +132,9 @@ async function pull(changed) {
       const entry = read(key)
       if (!entry?.pending && (!entry || entry.import_only || Date.parse(edited_at) >= Date.parse(entry.edited_at))) {
         localStorage.setItem(key, JSON.stringify({ payload, edited_at }))
-        if (JSON.stringify(entry?.payload) !== JSON.stringify(payload)) changed.push(record_key)
+        if (entry?.edited_at !== edited_at || JSON.stringify(entry?.payload) !== JSON.stringify(payload)) {
+          changed.push(record_key)
+        }
       }
     }
     if (data.length < 100) return
@@ -253,8 +258,8 @@ export async function initCloudAccount() {
         : profile?.role === "admin" ? "管理员" : profile ? "普通用户" : "权限待确认"
       $("cloud-account-permissions").textContent = profile?.enabled === false
         ? "请联系管理员恢复账号使用权限。"
-        : profile?.role === "admin" ? "同步个人记录，并管理站点账号的角色和状态。"
-        : "同步自己的答题进度和错题。"
+        : profile?.role === "admin" ? "可以发布共享题库，并管理其他账号的角色和启用状态。"
+        : "可以练习共享题目，查看自己的刷题记录和收藏。"
       const active = profile?.enabled === true
       $("cloud-account-enter").hidden = !active || !loginRoute
       $("cloud-account-enter").href = destinationUrl()
