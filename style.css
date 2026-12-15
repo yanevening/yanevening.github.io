@@ -338,6 +338,7 @@ button, input, select, textarea { font-family: inherit; }
   letter-spacing: -.01em;
   color: #fff;
   text-decoration: none;
+  white-space: nowrap;
 }
 .practice-brand:hover .practice-logo {
   transform: translateY(-1px);
@@ -363,7 +364,7 @@ button, input, select, textarea { font-family: inherit; }
 }
 .search-open:hover,
 .search-open:focus-visible { background: rgba(255, 255, 255, .24); }
-.search-open .icon { width: 20px; height: 20px; }
+.search-open .icon { width: 20px; height: 20px; fill: none; }
 
 .topbar .ps-name {
   margin: -4px 6px 4px;
@@ -1914,55 +1915,82 @@ main {
     overflow: visible;
     background: linear-gradient(90deg, #7262ea 0%, #6a5ae0 55%, #5b4ad1 100%);
   }
-  .topbar-inner {
+  .topbar-inner,
+  #exam-app.practice-quiz .topbar-inner {
+    width: 100%;
     height: auto;
-    min-height: 58px;
-    padding: 8px 14px;
-    flex-direction: row;
+    min-height: 0;
+    padding: 8px max(12px, env(safe-area-inset-right)) 5px max(12px, env(safe-area-inset-left));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
+    gap: 4px 8px;
   }
   .topbar .ps-name { display: none; }
-  .practice-menu {
+  .practice-brand {
+    gap: 8px;
+    padding: 0;
+    font-size: 16px;
+  }
+  .practice-brand .practice-logo {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    font-size: 15px;
+  }
+  .search-open {
+    flex-basis: 44px;
+    height: 44px;
+  }
+  .practice-menu,
+  #exam-app.practice-quiz .practice-menu {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
     flex-direction: row;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 0;
-    margin-left: auto;
+    gap: 3px;
+    margin: 0;
+    overflow-x: auto;
   }
-  .practice-menu a {
-    padding: 6px 10px;
+  .practice-menu > a,
+  .practice-menu .nav-secondary { flex: 1 0 auto; }
+  .practice-menu a,
+  #exam-app.practice-quiz .practice-menu a {
+    justify-content: center;
+    min-height: 44px;
+    padding: 5px 6px;
     border-radius: 10px;
     font-size: 13px;
   }
-  .practice-menu a .icon { width: 15px; height: 15px; }
-  .nav-secondary {
+  .practice-menu a:focus-visible { outline-offset: -2px; }
+  .practice-menu a .icon { display: none; }
+  .nav-secondary,
+  #exam-app.practice-quiz .nav-secondary {
     flex-direction: row;
-    margin-top: 0;
-    padding-top: 0;
-    padding-left: 6px;
-    border-top: 0;
-    border-left: 1px solid rgba(255, 255, 255, .20);
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
-  .practice-menu a.nav-muted {
-    padding: 6px 8px;
-    font-size: 12.5px;
-  }
-  .sidebar-account-wrap {
-    margin-top: 0;
+  .nav-secondary a { width: 100%; }
+  .sidebar-account-wrap,
+  #exam-app.practice-quiz .sidebar-account-wrap {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
     padding: 0;
     background: transparent;
     box-shadow: none;
     display: inline-flex;
   }
   .sidebar-account-note { display: none; }
-  .sidebar-account-wrap .btn.ghost.account-button {
+  .sidebar-account-wrap .btn.ghost.account-button,
+  #exam-app.practice-quiz .account-button {
     width: auto;
-    min-height: 34px;
-    padding: 5px 12px;
-    border-radius: 999px;
+    min-height: 44px;
+    padding: 5px 9px;
+    border-radius: 12px;
     background: rgba(255, 255, 255, .18);
     border-color: rgba(255, 255, 255, .30);
     color: #fff;
@@ -1992,17 +2020,7 @@ main {
 @media (max-width: 640px) {
   .records-table th,
   .records-table td { padding: 9px 7px; }
-  #exam-app.practice-quiz .topbar-inner { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
-  #exam-app.practice-quiz .practice-menu { flex-wrap: wrap; }
-  .topbar-inner { padding: 8px 12px; }
   .question-search { padding: 14px; }
-  .practice-brand { font-size: 16px; gap: 8px; padding: 0; }
-  .practice-logo { width: 28px; height: 28px; font-size: 15px; border-radius: 8px; }
-  .practice-menu { gap: 4px; }
-  .practice-menu a .icon { display: none; }
-  .practice-menu a.nav-primary { padding: 5px 9px; font-size: 12.5px; }
-  .nav-secondary { padding-left: 4px; border-left: 0; }
-  .practice-menu a.nav-muted { padding: 5px 7px; font-size: 12px; }
 
   .exam-page-content,
   #exam-app.practice-quiz .exam-page-content {
