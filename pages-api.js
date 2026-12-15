@@ -1,4 +1,6 @@
-import { canUseSite } from "./cloud-account.js?v=login-required-20261126"
+import { canUseSite, canManageBank } from "./cloud-account.js?v=curriculum-20261215"
+import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
+         publishSharedQuestions } from "./shared-bank.js?v=20261215"
 
 const examRoutes = "/api/exams/2121142069793841152"
 const bankRoutes = "/api/problem-sets/2121133349609480192"
@@ -46,7 +48,7 @@ function write(key, value) {
 }
 
 async function loadBank() {
-  bankRequest ??= fetch("/questions.json").then(response => {
+  bankRequest ??= fetch("/questions.json?v=curriculum-20261215").then(response => {
     if (!response.ok) throw new Error("题库加载失败")
     return response.json()
   }).catch(error => {
@@ -59,14 +61,17 @@ async function loadBank() {
 async function questions() {
   const bank = await loadBank()
   const { added, deleted } = read("questions", { added: [], deleted: [] })
-  return [...bank.problems, ...added]
+  const byId = new Map(added.map(question => [question.id, { ...question, subject: question.subject || "本机题库" }]))
+  for (const question of cachedSharedQuestions()) byId.set(question.id, question)
+  for (const question of bank.problems) byId.set(question.id, { ...question, subject: question.subject || "Java" })
+  return [...byId.values()]
     .filter(question => !deleted.includes(question.id))
     .sort((a, b) => (a.bankOrder ?? 0) - (b.bankOrder ?? 0) || compareLabels.compare(a.label, b.label))
 }
 
-function summary({ id, label, title, type, score, sampleOnly, chapter, content, blocks }) {
-  const searchable = blocks?.map(block => block.text || block.alt || "").join(" ") || content || ""
-  return { id, label, title, type, score, sampleOnly, chapter, searchable }
+function summary({ id, label, title, type, score, sampleOnly, subject, chapter, content, blocks, shared, searchable }) {
+  searchable ??= blocks?.map(block => block.text || block.alt || "").join(" ") || content || ""
+  return { id, label, title, type, score, sampleOnly, subject, chapter, shared, searchable }
 }
 
 function importedQuestion(item) {
@@ -177,6 +182,22 @@ export async function api(method, url, body) {
     const problems = (await questions()).map(summary)
     return { total: problems.length, problems }
   }
+  if (path === bankRoutes + "/publish-problems" && method === "POST") {
+    if (!canManageBank()) throw new Error("只有管理员可以发布共享题目")
+    const ids = new Set()
+    if (!Array.isArray(body?.items) || !body.items.length || body.items.length > 100) {
+      throw new Error("每批须有 1–100 道题")
+    }
+    const rows = body.items.map((item, index) => {
+      try {
+        const question = normalizeSharedQuestion(item, { ...body.defaults, sourceType: item?.sourceType })
+        if (ids.has(question.id)) throw new Error("题目 ID 在本批重复")
+        ids.add(question.id)
+        return question
+      } catch (error) { throw new Error(`第 ${index + 1} 题：${error.message}`) }
+    })
+    return publishSharedQuestions(rows)
+  }
   if (path === bankRoutes + "/import-problems" && method === "POST") {
     const all = await questions()
     const state = read("questions", { added: [], deleted: [] })
@@ -200,17 +221,20 @@ export async function api(method, url, body) {
   if (path.startsWith(bankRoutes + "/exam-problems/")) {
     const id = path.split("/").at(-1)
     const all = await questions()
-    const problem = all.find(item => item.id === id)
-    if (!problem) throw Object.assign(new Error("题目不存在"), { status: 404 })
+    const listed = all.find(item => item.id === id)
     if (method === "DELETE") {
+      if (!listed) throw new Error("题目不存在")
       const state = read("questions", { added: [], deleted: [] })
       const added = state.added.filter(item => item.id !== id)
       if (added.length === state.added.length) state.deleted.push(id)
       write("questions", { ...state, added })
       return {}
     }
-    const siblings = all.filter(item => item.type === problem.type)
-    const index = siblings.indexOf(problem)
+    const hidden = read("questions", { added: [], deleted: [] }).deleted.includes(id)
+    const problem = listed && !listed.shared ? listed : hidden ? null : await getSharedQuestion(id)
+    if (!problem) throw Object.assign(new Error("题目不存在"), { status: 404 })
+    const siblings = all.filter(item => item.type === problem.type && item.subject === problem.subject)
+    const index = siblings.findIndex(item => item.id === id)
     return {
       examLabel: problem.label, problemSetProblem: problem,
       previousProblemId: siblings[index - 1]?.id, nextProblemId: siblings[index + 1]?.id,

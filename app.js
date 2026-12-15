@@ -1,6 +1,8 @@
-import { api } from "./pages-api.js?v=login-required-20261126"
+import { api } from "./pages-api.js?v=curriculum-20261215"
 import { initCloudAccount, signedIn, readAccountDraft, readAccountRecords,
-         saveAccountRecord, syncAccountDraft } from "./cloud-account.js?v=login-required-20261126"
+         saveAccountRecord, syncAccountDraft, refreshPracticeRecords,
+         canManageBank } from "./cloud-account.js?v=curriculum-20261215"
+import { refreshSharedQuestions } from "./shared-bank.js?v=20261215"
 // PTA 复刻版前端逻辑：对齐线上 exam-app 的请求序列与轮询节奏。
 import { createEditor, setLanguage, setFontSize, setTabSize,
          getText, focusEditor } from "./vendor/cm.js"
@@ -161,8 +163,8 @@ function renderQuestionBlocks(blocks) {
   return blocks.map(block => {
     if (block.kind === "code") return `<pre class="question-code">${escapeHtml(block.text)}</pre>`
     if (block.kind === "heading") return `<h3>${escapeHtml(block.text)}</h3>`
-    if (block.kind === "image" && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(block.src)) {
-      return `<img class="question-image" src="${block.src}" alt="${escapeHtml(block.alt || "题面配图")}">`
+    if (block.kind === "image" && /^(?:\/assets\/questions\/[0-9a-f]{24}\.(?:png|jpg)|data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+)$/.test(block.src)) {
+      return `<img class="question-image" src="${block.src}" alt="${escapeHtml(block.alt || "题面配图")}" loading="lazy" decoding="async">`
     }
     return block.kind === "text" ? `<p class="question-text">${escapeHtml(block.text)}</p>` : ""
   }).join("")
@@ -196,8 +198,8 @@ function renderProblem(psp) {
   }
   $("problem-body").innerHTML = `
     <h2>${escapeHtml(psp.title)}</h2>
-    ${psp.chapter ? `<p class="problem-chapter-tag">${escapeHtml(psp.chapter)}</p>` : ""}
-    ${psp.blocks?.length ? renderQuestionBlocks(psp.blocks) : `<div style="white-space:pre-wrap">${escapeHtml(head.trim())}</div>${samplesHtml}`}
+    ${psp.chapter ? `<p class="problem-chapter-tag">${escapeHtml(subjectName(psp))} · ${escapeHtml(psp.chapter)}</p>` : ""}
+    ${psp.blocks?.length ? renderQuestionBlocks(psp.blocks) + (psp.shared ? samplesHtml : "") : `<div style="white-space:pre-wrap">${escapeHtml(head.trim())}</div>${samplesHtml}`}
     ${renderPracticeHints(psp.hints)}
     <div class="metas">
       ${psp.score != null ? `<div><b>分数</b>${psp.score}</div>` : ""}
@@ -239,13 +241,18 @@ function initEditor(docText) {
     compiler: state.compiler,
     fontSize: s.fontSize,
     tabSize: s.tabSize,
-    onChange: () => { scheduleSave(); cacheLocal() },
+    onChange: () => {
+      if (state.applyingCloudDraft) return
+      scheduleSave()
+      cacheLocal()
+    },
   })
   focusEditor(state.view)
 }
 
 function cacheLocal() {
   if (!state.view) return
+  state.draftEdited = true
   const payload = { program: getText(state.view), compiler: state.compiler, testData: state.testData,
                     customExpected: $("test-check-output").checked, expectedOutput: $("test-expected-output").value }
   const previous = readCache()
@@ -762,6 +769,32 @@ async function boot() {
     }
     updateRunTestLabel()
     initSplit()
+    window.addEventListener("practice-records-updated", ({ detail }) => {
+      void loadProgramPracticeStatus()
+      if (state.draftEdited || !detail.includes("draft:" + PSPPID)) return
+      const incoming = readCache()
+      if (typeof incoming?.program !== "string") return
+      const program = incoming.program.replace(/\r\n/g, "\n").trimEnd() === LEGACY_JAVA_STARTER ? "" : incoming.program
+      state.applyingCloudDraft = true
+      try {
+        if (program !== getText(state.view)) {
+          state.view.dispatch({ changes: { from: 0, to: state.view.state.doc.length, insert: program } })
+        }
+      } finally {
+        state.applyingCloudDraft = false
+      }
+      if (COMPILER_META[incoming.compiler] && incoming.compiler !== state.compiler) {
+        state.compiler = incoming.compiler
+        setLanguage(state.view, state.compiler)
+        renderCompilers(state.config.compilers || ["JAVAC"])
+      }
+      state.testData = incoming.testData ?? exampleCases()[0]?.input ?? ""
+      $("test-input").value = state.testData
+      $("test-check-output").checked = incoming.customExpected === true
+      $("test-expected-field").hidden = !$("test-check-output").checked
+      $("test-expected-output").value = incoming.expectedOutput ?? ""
+      updateRunTestLabel()
+    })
 
     // 事件
     // 截图/联调用的深链：?panel  直接展开测试用例；?layout=vertical 上下分栏
@@ -862,14 +895,17 @@ const practiceQuery = new URLSearchParams(location.search)
 const practiceScope = practiceQuery.get("scope") || ""
 const practiceFilters = {
   q: practiceQuery.get("q") || "",
+  subject: practiceQuery.get("subject") || "",
   chapter: practiceQuery.get("chapter") || "",
   status: practiceQuery.get("status") || "",
 }
 const chapterName = problem => problem.chapter || "未分类"
+const subjectName = problem => problem.subject || "Java"
 const searchKey = value => value.normalize("NFKC").toLowerCase()
 
-function appendFilters(query, { q, chapter, status }) {
+function appendFilters(query, { q, subject, chapter, status }) {
   if (q?.trim()) query.set("q", q.trim())
+  if (subject) query.set("subject", subject)
   if (chapter) query.set("chapter", chapter)
   if (["new", "wrong"].includes(status)) query.set("status", status)
 }
@@ -880,15 +916,16 @@ function homeUrl(filters) {
   return query.size ? "/?" + query : "/"
 }
 
-function filterProblems(problems, { q, chapter, status }, currentId = "") {
+function filterProblems(problems, { q, subject, chapter, status }, currentId = "") {
   const terms = searchKey(q).trim().split(/\s+/).filter(Boolean)
   return problems.filter(problem => {
     if (problem.id === currentId) return true
+    if (subject && subject !== subjectName(problem)) return false
     if (chapter && chapter !== chapterName(problem)) return false
     if (status === "new" && hasPracticeAnswer(problem)) return false
     if (status === "wrong" && practiceOutcome(problem) !== "wrong") return false
     if (!terms.length) return true
-    const label = [problem.label, problem.title, problem.searchable].join(" ")
+    const label = [problem.id, problem.label, problem.title, subjectName(problem), chapterName(problem), problem.searchable].join(" ")
     const text = searchKey(label)
     return terms.every(term => text.includes(term))
   })
@@ -1007,14 +1044,21 @@ async function loadProgramPracticeStatus() {
 }
 
 async function loadPracticeHome() {
-  $("page-status").textContent = "正在加载题库…"
+  if (!$("practice-filters")) $("page-status").textContent = "正在加载题库…"
   try {
     const problems = await getPracticeProblems()
+    const shown = $("practice-found")?.children.length
+    const active = document.activeElement
+    const focused = $("practice-filters")?.contains(active) ? active.name : ""
+    const selected = new URLSearchParams(location.search)
+    const liveSearch = $("practice-filters")?.elements.namedItem("q")
+    const caret = focused === "q" ? [liveSearch.selectionStart, liveSearch.selectionEnd] : null
+    if (liveSearch) selected.set("q", liveSearch.value)
     const all = practiceProgress(problems)
     const remain = Math.max(0, problems.length - all.done)
     const accuracy = percent(all.correct, all.correct + all.wrong)
     const overallProgress = percent(all.done, problems.length)
-    const chapterCount = new Set(problems.map(chapterName)).size
+    const chapterCount = new Set(problems.map(problem => JSON.stringify([subjectName(problem), chapterName(problem)]))).size
     const wrong = problems.filter(p => practiceOutcome(p) === "wrong")
     const nextTodo = problems.find(p => !hasPracticeAnswer(p)) || problems[0]
     const stats = [
@@ -1078,7 +1122,6 @@ async function loadPracticeHome() {
         <div class="practice-quick-col">
           <section class="practice-card practice-featured-card">
             <div class="practice-featured-copy">
-              <span class="practice-featured-eyebrow">JAVA PRACTICE</span>
               <h2>${all.done ? "继续刷题" : "开始刷题"}</h2>
               <p>共 ${problems.length} 道题，已作答 ${all.done} 道</p>
               <div class="practice-featured-actions">
@@ -1105,9 +1148,10 @@ async function loadPracticeHome() {
         </div>
         <form id="practice-filters" class="practice-filters">
           <label>搜索<input name="q" type="search" placeholder="输入题号、标题或题干关键词"></label>
-          <label>章节<select name="chapter"><option value="">全部章节</option>
-            ${[...new Set(problems.map(chapterName))].map(chapter => `<option value="${escapeHtml(chapter)}">${escapeHtml(chapter)}</option>`).join("")}
+          <label>学科<select name="subject"><option value="">全部学科</option>
+            ${[...new Set(problems.map(subjectName))].map(subject => `<option value="${escapeHtml(subject)}">${escapeHtml(subject)}</option>`).join("")}
           </select></label>
+          <label>章节<select name="chapter"></select></label>
           <label>作答状态<select name="status"><option value="">全部状态</option><option value="new">未作答</option>
             <option value="wrong">错题</option></select></label>
           <button class="btn" type="reset">清除筛选</button>
@@ -1123,23 +1167,40 @@ async function loadPracticeHome() {
         ${deck("错题集", wrong, "wrong", "重做错题")}
       </div>
       ${groups ? `<h2 class="practice-section-title">按题型练习</h2><div class="practice-decks practice-decks-types">${groups}</div>` : ""}`
-    initPracticeBrowser(problems)
+    initPracticeBrowser(problems, selected, shown)
+    if (focused) $("practice-filters").elements.namedItem(focused)?.focus({ preventScroll: true })
+    if (caret) $("practice-filters").elements.namedItem("q").setSelectionRange(...caret)
   } catch (e) {
     $("page-status").textContent = "读取题库失败：" + e.message
   }
 }
 
-function initPracticeBrowser(problems) {
+function initPracticeBrowser(problems, selected, previousCount = 0) {
   const form = $("practice-filters")
   const found = $("practice-found")
   const more = $("practice-more")
   const start = $("practice-start-filter")
   const pageSize = 8
-  let shown = pageSize
-  for (const [name, value] of Object.entries(practiceFilters)) {
-    const control = form.elements.namedItem(name)
-    if (name === "q" || [...control.options].some(option => option.value === value)) control.value = value
+  let shown = Math.max(pageSize, previousCount)
+  const subject = form.elements.namedItem("subject")
+  const chapter = form.elements.namedItem("chapter")
+  form.elements.namedItem("q").value = selected.get("q") || ""
+  const selectedSubject = selected.get("subject")
+  if (selectedSubject && ![...subject.options].some(option => option.value === selectedSubject)) {
+    subject.add(new Option(selectedSubject, selectedSubject))
   }
+  for (const name of ["subject", "status"]) {
+    const control = form.elements.namedItem(name)
+    const value = selected.get(name)
+    if ([...control.options].some(option => option.value === value)) control.value = value
+  }
+  function updateChapters(value, keepSelection = false) {
+    const chapters = new Set(problems.filter(problem => !subject.value || subjectName(problem) === subject.value).map(chapterName))
+    if (keepSelection && value) chapters.add(value)
+    chapter.replaceChildren(new Option("全部章节", ""), ...[...chapters].map(name => new Option(name, name)))
+    chapter.value = chapters.has(value) ? value : ""
+  }
+  updateChapters(selected.get("chapter"), true)
 
   function refresh(reset = true) {
     if (reset) shown = pageSize
@@ -1161,18 +1222,26 @@ function initPracticeBrowser(problems) {
         <span class="practice-found-label">${escapeHtml(problem.label)}</span>
         <strong>${escapeHtml(problem.title)}</strong>
         <span class="practice-found-meta">
-          <span class="practice-found-tag">${escapeHtml(chapterName(problem))}</span>
+          <span class="practice-found-tag">${escapeHtml(subjectName(problem))} · ${escapeHtml(chapterName(problem))}</span>
           <span class="practice-found-tag">${PRACTICE_TYPES[problem.type] || "题目"}</span>
           <span class="practice-status-badge ${statusCls}">${status}</span>
         </span>
       </a></li>`
     }).join("")
   }
-  form.oninput = () => refresh()
+  form.oninput = event => {
+    if (event.target === subject) updateChapters(chapter.value)
+    refresh()
+  }
   form.onsubmit = event => { event.preventDefault(); refresh() }
-  form.onreset = () => queueMicrotask(() => refresh())
+  form.onreset = event => {
+    event.preventDefault()
+    for (const control of form.querySelectorAll("input, select")) control.value = ""
+    updateChapters("")
+    refresh()
+  }
   more.onclick = () => { shown += pageSize; refresh(false) }
-  refresh()
+  refresh(false)
 }
 
 async function loadSubmissions(after = "", before = "") {
@@ -1255,7 +1324,7 @@ async function loadProblems() {
   $("page-status").textContent = "正在加载题目…"
   try {
     const problems = await getPracticeProblems()
-    $("page-status").innerHTML = problems.length ? `共 <strong>${problems.length}</strong> 道题 · 支持点击作答或本地增删` : "暂无题目。"
+    $("page-status").innerHTML = problems.length ? `共 <strong>${problems.length}</strong> 道题` : "暂无题目。"
     $("page-body").innerHTML = `<ul class="exam-problems">${problems.map(problem => {
       const status = problem.status
       const outcome = practiceOutcome(problem)
@@ -1266,11 +1335,11 @@ async function loadProblems() {
       const dotClass = status ? statusClass(status) : outcome === "correct" ? "pass" : outcome === "wrong" ? "fail" : ""
       return `<li class="exam-problem-row"><a class="exam-problem" href="${href}">
         <span class="exam-problem-label">${escapeHtml(problem.label)}</span>
-        <strong>${escapeHtml(problem.title)}</strong>
+        <strong>${escapeHtml(problem.title)} <small>${escapeHtml(subjectName(problem))} · ${escapeHtml(chapterName(problem))}</small></strong>
         <span class="exam-problem-score">${problem.score == null ? "" : escapeHtml(problem.score) + " 分"}</span>
         <span class="exam-problem-status"><i class="${dotClass}" aria-hidden="true"></i>${displayStatus}</span>
       </a><button class="btn problem-delete" data-delete-problem="${escapeHtml(problem.id)}"
-        aria-label="删除 ${escapeHtml(problem.label)} ${escapeHtml(problem.title)}">删除</button></li>`
+        aria-label="在本机隐藏 ${escapeHtml(problem.label)} ${escapeHtml(problem.title)}">隐藏</button></li>`
     }).join("")}</ul>`
   } catch (e) {
     $("page-status").textContent = "读取题目列表失败：" + e.message
@@ -1285,13 +1354,13 @@ $("page-body").addEventListener("click", event => {
   const row = button.closest(".exam-problem-row")
   const label = row.querySelector(".exam-problem-label").textContent
   const title = row.querySelector("strong").textContent
-  modal("删除题目？", `
+  modal("在本机隐藏题目？", `
     <p>${escapeHtml(label)} · ${escapeHtml(title)}</p>
-    <p>确认后，此题将从本地题库移除。</p>
+    <p>确认后，此题将在当前浏览器的题库中隐藏。</p>
     <p id="delete-problem-error" role="alert" hidden></p>
     <div class="modal-actions">
       <button class="btn" id="btn-cancel-delete">取消</button>
-      <button class="btn btn-danger-solid" id="btn-confirm-delete">确认删除</button>
+      <button class="btn btn-danger-solid" id="btn-confirm-delete">确认隐藏</button>
     </div>`)
   const cancel = $("btn-cancel-delete")
   const confirm = $("btn-confirm-delete")
@@ -1322,15 +1391,18 @@ $("page-body").addEventListener("click", event => {
   }
 })
 
-$("btn-import-problems").onclick = () => {
-  modal("导入题库", `
+function openBankImport(shared) {
+  modal(shared ? "发布共享题目" : "导入到本机", `
     <form id="import-problems-form" class="import-form">
-      <label for="import-problems-files">选择 PTA 导出 JSON</label>
+      <label for="import-problems-files">选择题库 JSON</label>
       <input id="import-problems-files" type="file" accept=".json,application/json" multiple required>
-      <p>可同时选择多个 <code>pta-questions-*.json</code> 文件。文件需包含 <code>meta</code>、<code>count</code> 和 <code>items</code>。</p>
+      ${shared ? `<label>默认学科<input name="subject" maxlength="60" placeholder="如 数据库"></label>
+        <label>默认章节<input name="chapter" maxlength="100" placeholder="如 SQL 查询"></label>
+        <p>支持 PTA 导出或含 <code>questions</code> 数组的 JSON。题目可单独指定学科和章节，留空时使用本表单填写的值。题目 ID 必须为唯一的 1–32 位数字字符串，发布后所有启用账号可见。</p>`
+        : "<p>可多选 PTA 导出文件。文件需包含 <code>meta</code>、<code>count</code> 和 <code>items</code>。</p>"}
       <p id="import-problems-error" role="alert" hidden></p>
       <div class="modal-actions">
-        <button class="btn primary" id="btn-import-confirm" type="submit">导入</button>
+        <button class="btn primary" id="btn-import-confirm" type="submit">${shared ? "发布" : "导入"}</button>
       </div>
     </form>`)
   const form = $("import-problems-form")
@@ -1357,6 +1429,11 @@ $("btn-import-problems").onclick = () => {
         } catch {
           throw new Error(`${file.name} 无法读取为 JSON`)
         }
+        if (shared && Array.isArray(parsed?.questions)) {
+          if (!parsed.questions.length) throw new Error(`${file.name} 没有题目`)
+          items.push(...parsed.questions)
+          continue
+        }
         if (!parsed?.meta || typeof parsed.meta !== "object" || Array.isArray(parsed.meta)
             || !Number.isInteger(parsed.count) || !Array.isArray(parsed.items)) {
           throw new Error(`${file.name} 需要使用 PTA 导出格式（meta、count、items）`)
@@ -1376,10 +1453,15 @@ $("btn-import-problems").onclick = () => {
           ? parsed.meta.title.split(" - ", 1)[0] : ""
         for (const item of parsed.items) items.push({ ...item, sourceType })
       }
-      const { imported, total } = await api("POST", `/api/problem-sets/${PSID}/import-problems`, { items })
+      if (!items.length || items.length > 100) throw new Error("每批须有 1–100 道题")
+      const defaults = shared ? {
+        subject: form.elements.namedItem("subject").value,
+        chapter: form.elements.namedItem("chapter").value,
+      } : {}
+      const { imported, total } = await api("POST", `/api/problem-sets/${PSID}/${shared ? "publish-problems" : "import-problems"}`, { items, defaults })
       if (form.isConnected) $("modal").hidden = true
       await loadProblems()
-      toast(`已导入 ${imported} 道题，题库共 ${total} 道`, 4500)
+      toast(shared ? `已发布 ${imported} 道共享题` : `已导入 ${imported} 道题，题库共 ${total} 道`, 4500)
     } catch (e) {
       error.textContent = e.message
       error.hidden = false
@@ -1389,6 +1471,8 @@ $("btn-import-problems").onclick = () => {
     }
   }
 }
+$("btn-import-problems").onclick = () => openBankImport(false)
+$("btn-publish-problems").onclick = () => openBankImport(true)
 
 async function loadReviewProblem() {
   $("exam-app").classList.add("practice-quiz")
@@ -1398,7 +1482,8 @@ async function loadReviewProblem() {
       api("GET", `/api/problem-sets/${PSID}/exam-problems/${PSPPID}`),
       getPracticeProblems(),
     ])
-    const problems = practiceGroup(allProblems, problem.id)
+    const problems = practiceGroup(allProblems.some(item => item.id === problem.id)
+      ? allProblems : [...allProblems, problem], problem.id)
     const index = problems.findIndex(p => p.id === problem.id)
     const previous = problems[index - 1]
     const next = problems[index + 1]
@@ -1419,7 +1504,7 @@ async function loadReviewProblem() {
         <span class="practice-chip type">${escapeHtml(typeLabel)}</span>
         ${problem.score == null ? "" : `<span class="practice-score-pill">${escapeHtml(problem.score)} 分</span>`}
         <span class="practice-label-pill">${escapeHtml(problem.label)}</span>
-        ${problem.chapter ? `<span class="practice-chapter-pill">${escapeHtml(problem.chapter)}</span>` : ""}
+        ${problem.chapter ? `<span class="practice-chapter-pill">${escapeHtml(subjectName(problem))} · ${escapeHtml(problem.chapter)}</span>` : ""}
       </header>
       ${problem.blocks?.length ? `<div class="review-stem">${renderQuestionBlocks(problem.blocks)}</div>`
         : `<p class="review-stem">${escapeHtml(problem.content)}</p>`}
@@ -1452,6 +1537,7 @@ async function loadReviewProblem() {
 
     const progress = $("review-answer-progress")
     renderAnswerProgress(progress, problems, index)
+    window.addEventListener("practice-records-updated", () => renderAnswerProgress(progress, problems, index))
     if (canAnswer) {
       const form = $("review-answer")
       const explanation = $("page-body").querySelector(".question-explanation")
@@ -1485,6 +1571,12 @@ async function loadReviewProblem() {
       }
       const previousAnswer = practiceAnswers[problem.id]?.answer
       if (previousAnswer && practiceScope !== "wrong") markAnswer(previousAnswer)
+      let edited = false
+      form.addEventListener("input", () => { edited = true })
+      window.addEventListener("practice-records-updated", ({ detail }) => {
+        const saved = practiceAnswers[problem.id]?.answer
+        if (saved && !edited && practiceScope !== "wrong" && detail.includes("answer:" + problem.id)) markAnswer(saved)
+      })
       form.onsubmit = event => {
         event.preventDefault()
         const values = new FormData(form).getAll("answer")
@@ -1554,7 +1646,18 @@ async function bootExamPage(title, navId, load) {
 }
 
 const accessReady = await initCloudAccount()
-if (accessReady) loadPracticeAnswers()
+if (accessReady) {
+  loadPracticeAnswers()
+  const refreshLists = () => {
+    if ($("practice-filters")) void loadPracticeHome()
+    if ($("page-body").querySelector(".exam-problems")) void loadProblems()
+  }
+  window.addEventListener("practice-records-updated", () => {
+    loadPracticeAnswers()
+    refreshLists()
+  })
+  window.addEventListener("shared-bank-updated", refreshLists)
+}
 const startupQuery = new URLSearchParams(location.search)
 if (!accessReady || startupQuery.get("page") === "login") {
   document.title = "登录 · PTA 刷题"
@@ -1574,9 +1677,16 @@ if (!accessReady || startupQuery.get("page") === "login") {
   bootExamPage("练习", "nav-home", loadReviewProblem)
 } else if (startupQuery.get("page") === "problems") {
   $("btn-import-problems").hidden = false
+  $("btn-publish-problems").hidden = !canManageBank()
   bootExamPage("题目列表", "nav-problems", loadProblems)
 } else if (startupQuery.get("page") === "rankings") {
   bootExamPage("排名", "nav-rankings", loadRankings)
 } else {
   boot()
+}
+if (accessReady && startupQuery.get("page") !== "login") {
+  const refreshBank = () => { void refreshSharedQuestions().catch(() => {}) }
+  void refreshPracticeRecords()
+  refreshBank()
+  window.addEventListener("online", refreshBank)
 }

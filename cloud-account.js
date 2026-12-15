@@ -27,6 +27,15 @@ function destinationUrl() {
 export function canUseSite() {
   return Boolean(account && profile?.enabled === true)
 }
+
+export function canManageBank() {
+  return canUseSite() && profile.role === "admin"
+}
+
+export function bankConnection() {
+  if (!canUseSite()) throw new Error("请先登录已启用的账号")
+  return { client, userId: account.id }
+}
 const safeText = text => String(text ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char])
@@ -108,7 +117,7 @@ async function push() {
   }
 }
 
-async function pull() {
+async function pull(changed) {
   let cursor = ""
   while (true) {
     const query = client.from("practice_records")
@@ -123,6 +132,7 @@ async function pull() {
       const entry = read(key)
       if (!entry?.pending && (!entry || entry.import_only || Date.parse(edited_at) >= Date.parse(entry.edited_at))) {
         localStorage.setItem(key, JSON.stringify({ payload, edited_at }))
+        if (JSON.stringify(entry?.payload) !== JSON.stringify(payload)) changed.push(record_key)
       }
     }
     if (data.length < 100) return
@@ -146,8 +156,13 @@ async function sync({ download = false } = {}) {
       }
       await push()
       if (downloadNeeded) {
-        await pull()
-        downloadNeeded = false
+        const changed = []
+        try {
+          await pull(changed)
+          downloadNeeded = false
+        } finally {
+          if (changed.length) window.dispatchEvent(new CustomEvent("practice-records-updated", { detail: changed }))
+        }
       }
       const pending = records(cache).some(key => read(key)?.pending)
       status(pending ? "待同步" : "已同步")
@@ -166,6 +181,10 @@ async function sync({ download = false } = {}) {
 
 export async function syncAccountDraft() {
   return sync()
+}
+
+export function refreshPracticeRecords() {
+  if (canUseSite()) return sync({ download: true })
 }
 
 function guestRecords() {
@@ -361,8 +380,7 @@ export async function initCloudAccount() {
     if (error) throw error
   })
   syncButton.onclick = () => void act(async () => {
-    if (await sync({ download: true })) location.reload()
-    else message.textContent = "云同步失败，本机记录已保留。"
+    if (!await sync({ download: true })) message.textContent = "云同步失败，本机记录已保留。"
   })
   importButton.onclick = () => void act(async () => {
     for (const [recordKey, payload] of importEntries) {
@@ -373,8 +391,8 @@ export async function initCloudAccount() {
         }))
       }
     }
-    if (await sync({ download: true })) location.reload()
-    else message.textContent = "导入已保存在本机，连接成功后会继续同步。"
+    window.dispatchEvent(new CustomEvent("practice-records-updated", { detail: [...importEntries.keys()] }))
+    if (!await sync({ download: true })) message.textContent = "导入已保存在本机，连接成功后会继续同步。"
   })
   logoutButton.onclick = () => void act(async () => {
     const { error } = await client.auth.signOut({ scope: "local" })
@@ -432,12 +450,13 @@ export async function initCloudAccount() {
     account = data.session?.user
     if (account) {
       cache = cachePrefix + account.id + ":"
-      await sync({ download: true })
+      await loadProfile()
+      if (!profile.enabled) status("账号已停用")
     }
     client.auth.onAuthStateChange((event, session) => {
       if (!changingSession && event !== "INITIAL_SESSION" && session?.user?.id !== account?.id) location.reload()
     })
-    window.addEventListener("online", () => { void sync() })
+    window.addEventListener("online", () => { void refreshPracticeRecords() })
     window.addEventListener("pageshow", event => { if (event.persisted) location.reload() })
     window.addEventListener("pagehide", () => {
       document.documentElement.classList.add("auth-pending")

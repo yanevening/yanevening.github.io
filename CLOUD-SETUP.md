@@ -19,3 +19,35 @@
 [Supabase GitHub 登录](https://supabase.com/docs/guides/auth/social-login/auth-github) · [Supabase 邮件配置](https://supabase.com/docs/guides/auth/auth-smtp) · [Supabase 公钥](https://supabase.com/docs/guides/getting-started/api-keys)
 
 所有刷题页面均要求登录。退出后返回登录页，旧版本访客记录可在登录后导入。GitHub Pages 的静态文件和公开源码仍可直接访问，题库保密需要受认证保护的服务端存储。
+
+## 发布共享题库
+
+1. 在 SQL Editor 执行 [共享题库迁移](supabase/migrations/20261215000000_shared_practice_bank.sql)，再部署站点文件。
+2. 使用已启用的管理员账号打开「题库管理 → 发布共享题目」。每批可选多个 UTF-8 JSON 文件，合计 1–100 道题、最多 5 MiB。
+3. 采用下列格式，或使用带有 `meta`、`count` 和 `items` 的 PTA 导出文件。PTA 的 `pid` 沿用为题目 ID，导入时可在表单里指定整批默认学科和章节。已有本机题库需重新选择源文件才会发布。
+
+```json
+{
+  "questions": [
+    {
+      "id": "600000000000000001",
+      "subject": "数据库",
+      "chapter": "SQL 查询",
+      "label": "SQL-1",
+      "title": "查询数据",
+      "type": "SINGLE_CHOICE",
+      "content": "哪条语句用于查询数据？",
+      "options": [
+        { "value": "A", "text": "SELECT" },
+        { "value": "B", "text": "UPDATE" }
+      ],
+      "answerKeys": ["A"],
+      "explanation": "SELECT 从表或视图读取数据。"
+    }
+  ]
+}
+```
+
+- `id` 采用 1–32 位数字字符串。题号 `label` 和标题用于展示。学科或章节变动时，原题的 ID 始终保留，答题记录和草稿通过 ID 关联。内置题 ID 已预留，一个 ID 冲突会拒绝整批写入。
+- 题型可填 `SINGLE_CHOICE`、`MULTIPLE_CHOICE`、`TRUE_FALSE`、`PROGRAM_FILL_IN`、`PROGRAMMING` 或 `IMPORTED_REVIEW`。填空答案使用 `blankAnswers` 字符串数组。Java 编程题提供 `samples` 数组，每组含字符串 `input` 和 `output`。
+- 图文题可提供 `blocks` 数组。文字、代码和小标题使用 `{ "kind": "text", "text": "…" }`，其中 `kind` 也可为 `code` 或 `heading`。图片用 `{ "kind": "image", "src": "data:image/png;base64,…", "alt": "图示说明" }`，支持 PNG 和 JPEG。单张图编码后最多 1,800,000 字符，单题在数据库中的正文最多 2 MiB。首页只下载共享题摘要，打开一道题才读取其正文和配图。

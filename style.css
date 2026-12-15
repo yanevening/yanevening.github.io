@@ -910,7 +910,7 @@ main {
 
 .practice-filters {
   display: grid;
-  grid-template-columns: minmax(200px, 1.8fr) minmax(130px, 1.1fr) minmax(110px, .9fr) auto;
+  grid-template-columns: minmax(180px, 1.7fr) minmax(105px, .8fr) minmax(135px, 1.1fr) minmax(100px, .8fr) auto;
   gap: 10px;
   align-items: end;
 }
@@ -945,6 +945,9 @@ main {
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .practice-filters .btn { height: 40px; }
+.bank-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bank-actions:not(:has(button:not([hidden]))) { display: none; }
+.exam-problem strong small { display: block; color: var(--text-light); font-weight: 400; }
 
 .practice-browser-actions {
   display: flex;
@@ -2422,6 +2425,19 @@ main {
 
 .import-form label { display: block; font-weight: 600; margin-bottom: 8px; }
 .import-form input { width: 100%; }
+.import-form input:not([type="file"]) {
+  display: block;
+  margin-top: 5px;
+  padding: 8px 10px;
+  min-height: 38px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--primary-weak);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.import-form input[type="file"] { margin-bottom: 12px; }
 .import-form p { max-width: 460px; color: var(--text-light); }
 
 /* 评测结果弹层 */

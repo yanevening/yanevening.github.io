@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#6a5ae0">
 <title>PTA 刷题</title>
-<link rel="stylesheet" href="/style.css?v=modao-20261126">
+<link rel="stylesheet" href="/style.css?v=curriculum-20261215">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="stylesheet" href="/account.css?v=modao-20261126">
 </head>
@@ -52,7 +52,10 @@
     <div class="exam-page-content">
       <header class="exam-page-header">
         <h1 id="page-title"></h1>
-        <button class="btn primary" id="btn-import-problems" hidden>导入题库</button>
+        <div class="bank-actions">
+          <button class="btn" id="btn-import-problems" hidden>导入到本机</button>
+          <button class="btn primary" id="btn-publish-problems" hidden>发布共享题目</button>
+        </div>
       </header>
       <p id="page-status" role="status"></p>
       <div id="page-body"></div>
@@ -229,6 +232,6 @@
 </aside>
 <div class="toast" id="toast" hidden></div>
 
-<script type="module" src="/app.js?v=modao-20261126"></script>
+<script type="module" src="/app.js?v=curriculum-20261215"></script>
 </body>
 </html>
