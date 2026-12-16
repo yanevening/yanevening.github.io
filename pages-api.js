@@ -1,6 +1,6 @@
-import { canUseSite, canManageBank } from "./cloud-account.js?v=subject-first-20261216"
+import { canUseSite, canManageBank } from "./cloud-account.js?v=practice-flow-20261216"
 import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
-         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=subject-first-20261216"
+         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=practice-flow-20261216"
 
 const bankRoutes = "/api/problem-sets/2121133349609480192"
 const storagePrefix = "pta-pages:"
@@ -18,7 +18,7 @@ function write(key, value) {
 }
 
 async function loadBank() {
-  bankRequest ??= fetch("/questions.json?v=subject-first-20261216").then(response => {
+  bankRequest ??= fetch("/questions.json?v=practice-flow-20261216").then(response => {
     if (!response.ok) throw new Error("题库加载失败")
     return response.json()
   }).catch(error => {

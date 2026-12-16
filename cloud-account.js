@@ -3,7 +3,9 @@ import { cloudConfig } from "./cloud-config.js?v=20261124"
 const configured = Boolean(cloudConfig.url && cloudConfig.publishableKey)
 const answerKey = "ptaPracticeAnswers_2121133349609480192"
 const cachePrefix = "pta-pages:cloud:"
-const recordPattern = /^(answer|favorite):[0-9]{1,32}$/
+const recordPattern = /^(answer|draft|favorite):[0-9]{1,32}$/
+// Drafts are archived by the desktop tool. The site synchronizes answers and favorites.
+const isSyncRecord = key => recordPattern.test(key) && !key.startsWith("draft:")
 const read = key => {
   try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
 }
@@ -18,7 +20,36 @@ function loginUrl() {
 }
 
 const subjectPickerUrl = "/?page=subjects"
-export const subjectSessionKey = () => "pta-active-subject:" + account.id
+const subjectStorageKey = () => "pta-active-subject:" + account.id
+
+export function rememberedSubject() {
+  const key = subjectStorageKey()
+  try {
+    const saved = localStorage.getItem(key)
+    if (saved) return saved
+  } catch {}
+  try { return sessionStorage.getItem(key) || "" } catch { return "" }
+}
+
+export function rememberSubject(subject) {
+  const key = subjectStorageKey()
+  try { sessionStorage.setItem(key, subject) } catch {}
+  try { localStorage.setItem(key, subject) } catch {}
+}
+
+function practiceDestination() {
+  const next = new URLSearchParams(location.search).get("next")
+  if (next?.startsWith("/")) {
+    try {
+      const target = new URL(next, location.origin)
+      if (target.origin === location.origin && ["/", "/index.html"].includes(target.pathname)
+          && target.searchParams.get("page") !== "login") {
+        return target.pathname + target.search + target.hash
+      }
+    } catch {}
+  }
+  return rememberedSubject() ? "/" : subjectPickerUrl
+}
 
 export function canUseSite() {
   return Boolean(account && profile?.enabled === true)
@@ -88,7 +119,7 @@ function scheduleSync(delay) {
 
 async function push() {
   const pending = records(cache).flatMap(key => {
-    if (!recordPattern.test(key.slice(cache.length))) return []
+    if (!isSyncRecord(key.slice(cache.length))) return []
     const serialized = localStorage.getItem(key)
     let entry
     try { entry = JSON.parse(serialized) } catch { return [] }
@@ -123,7 +154,7 @@ async function pull(changed) {
     const { data, error } = await query
     if (error) throw error
     for (const { record_key, payload, edited_at } of data) {
-      if (!recordPattern.test(record_key)) continue
+      if (!isSyncRecord(record_key)) continue
       const key = cache + record_key
       const entry = read(key)
       if (!entry?.pending && (!entry || entry.import_only || Date.parse(edited_at) >= Date.parse(entry.edited_at))) {
@@ -162,7 +193,7 @@ async function sync({ download = false } = {}) {
           if (changed.length) window.dispatchEvent(new CustomEvent("practice-records-updated", { detail: changed }))
         }
       }
-      const pending = records(cache).some(key => recordPattern.test(key.slice(cache.length)) && read(key)?.pending)
+      const pending = records(cache).some(key => isSyncRecord(key.slice(cache.length)) && read(key)?.pending)
       status(pending ? "待同步" : "已同步")
       if (pending) scheduleSync(750)
       return true
@@ -258,7 +289,7 @@ export async function initCloudAccount() {
         : "可以练习共享题目，查看自己的刷题记录和收藏。"
       const active = profile?.enabled === true
       $("cloud-account-enter").hidden = !active || !loginRoute
-      $("cloud-account-enter").href = subjectPickerUrl
+      $("cloud-account-enter").href = active ? practiceDestination() : subjectPickerUrl
       syncButton.hidden = !active
       $("cloud-admin-panel").hidden = !active || profile.role !== "admin"
       $("cloud-account-email").textContent = account.email ?? ""
@@ -343,8 +374,7 @@ export async function initCloudAccount() {
           showDialog()
           return
         }
-        sessionStorage.removeItem(subjectSessionKey())
-        location.assign(subjectPickerUrl)
+        location.replace(practiceDestination())
       }
       else message.textContent = "请在当前浏览器打开验证邮件里的链接，完成注册。"
     }, true)
@@ -374,7 +404,6 @@ export async function initCloudAccount() {
   logoutButton.onclick = () => void act(async () => {
     const { error } = await client.auth.signOut({ scope: "local" })
     if (error) throw error
-    sessionStorage.removeItem(subjectSessionKey())
     location.assign("/?page=login")
   }, true)
 

@@ -1,8 +1,8 @@
-import { api } from "./pages-api.js?v=subject-design-20261216"
+import { api } from "./pages-api.js?v=practice-flow-20261216"
 import { initCloudAccount, readAccountEntries,
          saveAccountRecord, refreshPracticeRecords,
-         canManageBank, subjectSessionKey } from "./cloud-account.js?v=subject-first-20261216"
-import { refreshSharedQuestions } from "./shared-bank.js?v=subject-first-20261216"
+         canManageBank, rememberedSubject, rememberSubject } from "./cloud-account.js?v=practice-flow-20261216"
+import { refreshSharedQuestions } from "./shared-bank.js?v=practice-flow-20261216"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
 const requestedProblemId = practiceQuery.get("problemSetProblemId")
@@ -59,6 +59,14 @@ let activeSubject = ""
 const chapterName = problem => problem.chapter || "未分类"
 const subjectName = problem => problem.subject || "Java"
 const subjectUrl = subject => "/?" + new URLSearchParams({ page: "subject", subject })
+
+function showCurrentSubject(subject) {
+  activeSubject = subject
+  $("ps-name").textContent = subject
+  $("current-subject").hidden = false
+  for (const id of ["nav-home", "nav-records", "nav-favorites"]) $(id).hidden = false
+  $("nav-problems").hidden = !canManageBank()
+}
 
 const searchKey = value => value.normalize("NFKC").toLowerCase().replace(/[‐‑‒–—−]/g, "-")
 function searchProblems(problems, keyword) {
@@ -298,7 +306,7 @@ async function loadSubjectPicker() {
       event.preventDefault()
       const subject = event.submitter?.value
       if (!subjects.has(subject)) return
-      sessionStorage.setItem(subjectSessionKey(), subject)
+      rememberSubject(subject)
       location.assign("/")
     }
   } catch (error) {
@@ -457,6 +465,11 @@ async function loadSubject() {
   try {
     const subject = requestedSubject || activeSubject
     const questions = (await getPracticeProblems()).filter(problem => subjectName(problem) === subject)
+    if (questions.length && subject !== activeSubject) {
+      rememberSubject(subject)
+      showCurrentSubject(subject)
+      if ($("search-open").hidden) initSearch()
+    }
     const { done } = practiceProgress(questions)
     const chapters = new Map()
     for (const question of questions) {
@@ -645,6 +658,11 @@ async function loadReviewProblem() {
       getPracticeProblems(),
     ])
     const subject = subjectName(problem)
+    if (subject !== activeSubject) {
+      rememberSubject(subject)
+      showCurrentSubject(subject)
+      if ($("search-open").hidden) initSearch()
+    }
     const inSubject = allProblems.filter(item => subjectName(item) === subject)
     const problems = practiceGroup(inSubject.some(item => item.id === problem.id)
       ? inSubject : [...inSubject, problem], problem.id)
@@ -685,7 +703,7 @@ async function loadReviewProblem() {
         </fieldset>` : `<div class="fill-practice-inputs">${blanks.map((_, i) => `<label>
           第 ${i + 1} 空 <input type="text" name="answer" autocomplete="off" spellcheck="false" required>
         </label>`).join("")}</div>`}
-        <button class="btn primary" type="submit">确认</button>
+        <button class="btn primary review-inline-submit" type="submit">确认</button>
         <p id="review-result" class="practice-feedback" role="status" hidden></p>
       </form>` : `
         ${problem.options?.length ? `<ul>${problem.options.map(({ value, text }) =>
@@ -697,10 +715,13 @@ async function loadReviewProblem() {
         ${problem.explanation ? `<p>${escapeHtml(problem.explanation)}</p>` : ""}
       </details>` : ""}
     </section>
-    <nav class="practice-card review-nav" aria-label="切题">
-      ${previous ? `<a class="btn review-nav-prev" href="${reviewLink(previous)}">← 上一题</a>` : '<button class="btn review-nav-prev" type="button" disabled>← 上一题</button>'}
+    <nav class="practice-card review-nav" aria-label="答题操作">
       <a class="btn review-nav-home" href="${escapeHtml(back[0])}">${back[1]}</a>
-      ${nextControl}
+      <div class="review-controls">
+        ${previous ? `<a class="btn review-nav-prev" href="${reviewLink(previous)}">← 上一题</a>` : '<button class="btn review-nav-prev" type="button" disabled>← 上一题</button>'}
+        ${canAnswer ? '<button class="btn primary review-mobile-submit" type="submit" form="review-answer">确认</button>' : ""}
+        ${nextControl}
+      </div>
     </nav>`
 
     const progress = $("review-answer-progress")
@@ -774,6 +795,7 @@ async function loadReviewProblem() {
         if (explanation) explanation.open = true
         savePracticeAnswer(problem, answer, outcome)
         renderAnswerProgress(progress, problems, index)
+        if (matchMedia("(max-width: 640px)").matches) $("review-result").scrollIntoView({ block: "nearest" })
       }
     }
   } catch (e) {
@@ -793,7 +815,7 @@ async function bootExamPage(title, navId, load) {
 const accessReady = await initCloudAccount()
 const page = practiceQuery.get("page")
 if (accessReady) {
-  activeSubject = sessionStorage.getItem(subjectSessionKey()) || ""
+  activeSubject = rememberedSubject()
   loadPracticeAnswers()
   const refreshLists = () => {
     if (!page && activeSubject && !requestedProblemId) void loadPracticeHome()
@@ -815,14 +837,12 @@ if (accessReady) {
 if (!accessReady || page === "login") {
   document.title = "登录 · PTA 刷题"
 } else {
-  if (page !== "subjects" && !activeSubject) {
+  const directPractice = page === "review" || (!page && requestedProblemId) || (page === "subject" && requestedSubject)
+  if (page !== "subjects" && !activeSubject && !directPractice) {
     location.replace("/?page=subjects")
   } else {
     if (activeSubject) {
-      $("ps-name").textContent = activeSubject
-      $("current-subject").hidden = false
-      for (const id of ["nav-home", "nav-records", "nav-favorites"]) $(id).hidden = false
-      $("nav-problems").hidden = !canManageBank()
+      showCurrentSubject(activeSubject)
       if (page !== "subjects") initSearch()
     }
     if (page === "subjects") {
