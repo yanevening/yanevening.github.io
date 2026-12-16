@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#6a5ae0">
 <title>PTA 刷题</title>
-<link rel="stylesheet" href="/style.css?v=subject-first-20261216">
+<link rel="stylesheet" href="/style.css?v=subject-design-20261216">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="stylesheet" href="/account.css?v=modao-20261126">
 </head>
@@ -15,7 +15,9 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="pat-home" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1v-9.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
   <symbol id="pat-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5zM4 19.5A2.5 2.5 0 0 1 6.5 17H20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="pat-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM5 5h3v3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm11 0h3a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-3V5zM12 13v4m-4 3h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="pat-subjects" viewBox="0 0 24 24"><path d="M3 4h7v7H3zm11 0h7v7h-7zM3 15h7v6H3zm11 0h7v6h-7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="pat-records" viewBox="0 0 24 24"><path d="M6 3h10l3 3v15H6zM9 10h7m-7 4h7m-7 4h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="pat-favorite" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
 </svg>
 
 <div id="exam-app">
@@ -27,19 +29,15 @@
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
         </button>
       </div>
-      <span class="ps-name" id="ps-name"></span>
+      <div class="ps-name" id="current-subject" hidden><span>当前科目</span><strong id="ps-name"></strong></div>
       <nav class="practice-menu" aria-label="主导航">
         <a id="nav-home" class="nav-primary" href="/" hidden><svg class="icon"><use href="#pat-home"/></svg><span>首页</span></a>
-        <a id="nav-subjects" class="nav-primary" href="/?page=subjects">选科</a>
+        <a id="nav-subjects" class="nav-primary" href="/?page=subjects"><svg class="icon"><use href="#pat-subjects"/></svg><span>选科</span></a>
         <a id="nav-problems" class="nav-primary" href="/?page=problems" hidden><svg class="icon"><use href="#pat-book"/></svg><span>题库管理</span></a>
-        <a id="nav-records" class="nav-primary" href="/?page=records" hidden>刷题记录</a>
-        <a id="nav-favorites" class="nav-primary" href="/?page=favorites" hidden>收藏</a>
-        <span class="nav-secondary" id="nav-rankings-group" hidden>
-          <a id="nav-rankings" class="nav-muted" href="/?page=rankings"><svg class="icon"><use href="#pat-trophy"/></svg><span>排名</span></a>
-        </span>
+        <a id="nav-records" class="nav-primary" href="/?page=records" hidden><svg class="icon"><use href="#pat-records"/></svg><span>刷题记录</span></a>
+        <a id="nav-favorites" class="nav-primary" href="/?page=favorites" hidden><svg class="icon"><use href="#pat-favorite"/></svg><span>收藏</span></a>
       </nav>
       <div class="sidebar-account-wrap">
-        <p class="sidebar-account-note">账号中心 · 云端同步</p>
         <button id="cloud-account-button" class="btn ghost account-button" type="button" hidden>登录</button>
       </div>
     </div>
@@ -143,6 +141,6 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script type="module" src="/app.js?v=subject-first-20261216"></script>
+<script type="module" src="/app.js?v=subject-design-20261216"></script>
 </body>
 </html>

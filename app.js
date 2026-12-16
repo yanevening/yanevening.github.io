@@ -1,4 +1,4 @@
-import { api } from "./pages-api.js?v=subject-first-20261216"
+import { api } from "./pages-api.js?v=subject-design-20261216"
 import { initCloudAccount, readAccountEntries,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, subjectSessionKey } from "./cloud-account.js?v=subject-first-20261216"
@@ -272,19 +272,33 @@ async function loadSubjectPicker() {
     const subjects = new Map()
     for (const problem of await getPracticeProblems()) {
       const name = subjectName(problem)
-      subjects.set(name, (subjects.get(name) || 0) + 1)
+      if (!subjects.has(name)) subjects.set(name, { total: 0, done: 0 })
+      const subject = subjects.get(name)
+      subject.total++
+      if (hasPracticeAnswer(problem)) subject.done++
     }
+    const focusedSubject = body.contains(document.activeElement) ? document.activeElement.value : ""
+    const entering = !body.firstElementChild && subjects.size > 0
     $("page-status").textContent = subjects.size ? "" : "暂无可练习的科目。"
-    body.innerHTML = `<form class="practice-decks subject-collections">${[...subjects].map(([name, count]) => `
-      <section class="practice-card practice-deck">
-        <div class="practice-deck-head"><h3>${escapeHtml(name)}</h3></div>
-        <p>${count} 道题</p>
-        <button type="submit" class="btn primary" value="${escapeHtml(name)}">进入${escapeHtml(name)}练习</button>
-      </section>`
+    body.innerHTML = `<form class="subject-collections${entering ? " is-entering" : ""}">${[...subjects].map(([name, { total, done }], index) => `
+      <button class="subject-tile" type="submit" value="${escapeHtml(name)}" aria-label="进入${escapeHtml(name)}练习" aria-describedby="subject-meta-${index}">
+        <span class="subject-tile-top">
+          <span class="subject-tile-icon"><svg class="icon" aria-hidden="true"><use href="#pat-book"/></svg></span>
+          ${name === activeSubject ? '<span class="subject-tile-current">当前科目</span>' : ""}
+        </span>
+        <strong class="subject-tile-name">${escapeHtml(name)}</strong>
+        <span class="subject-tile-meta" id="subject-meta-${index}">${total} 道题 <span>已答 ${done} 道</span></span>
+        <span class="subject-tile-track" aria-hidden="true"><span style="width:${percent(done, total)}%"></span></span>
+        <span class="subject-tile-action">进入练习 <span aria-hidden="true">→</span></span>
+      </button>`
     ).join("")}</form>`
-    body.firstElementChild.onsubmit = event => {
+    const form = body.firstElementChild
+    if (focusedSubject) [...form.elements].find(button => button.value === focusedSubject)?.focus({ preventScroll: true })
+    form.onsubmit = event => {
       event.preventDefault()
-      sessionStorage.setItem(subjectSessionKey(), event.submitter.value)
+      const subject = event.submitter?.value
+      if (!subjects.has(subject)) return
+      sessionStorage.setItem(subjectSessionKey(), subject)
       location.assign("/")
     }
   } catch (error) {
@@ -767,38 +781,6 @@ async function loadReviewProblem() {
   }
 }
 
-async function loadRankings() {
-  $("page-status").textContent = "正在加载排名…"
-  try {
-    const { commonRankings, userById } = await api("GET", `/api/problem-sets/${PSID}/common-rankings`)
-    if (!commonRankings.length) {
-      $("page-status").textContent = ""
-      $("page-body").innerHTML = `
-        <section class="practice-card practice-empty-state">
-          <span class="practice-empty-badge">公开刷题版</span>
-          <h2>暂无排名数据</h2>
-          <p>登录后可在自己的设备间同步刷题进度和错题。</p>
-          <a class="btn primary" href="/">返回首页刷题</a>
-        </section>`
-      return
-    }
-    $("page-status").textContent = ""
-    $("page-body").innerHTML = `
-      <div class="exam-table-wrap">
-        <table class="exam-table" aria-label="排名">
-          <thead><tr><th>名次</th><th>考生</th><th>分数</th></tr></thead>
-          <tbody>${commonRankings.map(({ rank, user, totalScore }) => `<tr>
-            <td><strong>${escapeHtml(rank)}</strong></td>
-            <td>${escapeHtml(userById[user.userId]?.nickname ?? user.userId)}</td>
-            <td>${escapeHtml(totalScore)}</td>
-          </tr>`).join("")}</tbody>
-        </table>
-      </div>`
-  } catch (e) {
-    $("page-status").textContent = "读取排名失败：" + e.message
-  }
-}
-
 async function bootExamPage(title, navId, load) {
   $("page-view").hidden = false
   $(navId).classList.add("active")
@@ -822,7 +804,8 @@ if (accessReady) {
   }
   window.addEventListener("practice-records-updated", () => {
     loadPracticeAnswers()
-    refreshLists()
+    if (page === "subjects") void loadSubjectPicker()
+    else refreshLists()
   })
   window.addEventListener("shared-bank-updated", () => {
     if (page === "subjects") void loadSubjectPicker()
@@ -837,11 +820,14 @@ if (!accessReady || page === "login") {
   } else {
     if (activeSubject) {
       $("ps-name").textContent = activeSubject
-      for (const id of ["nav-home", "nav-records", "nav-favorites", "nav-rankings-group"]) $(id).hidden = false
+      $("current-subject").hidden = false
+      for (const id of ["nav-home", "nav-records", "nav-favorites"]) $(id).hidden = false
       $("nav-problems").hidden = !canManageBank()
       if (page !== "subjects") initSearch()
     }
     if (page === "subjects") {
+      $("exam-app").classList.add("subject-picker")
+      $("exam-app").classList.toggle("subject-picker-first", !activeSubject)
       void bootExamPage("选择科目", "nav-subjects", loadSubjectPicker)
     } else if (page === "problems" && !canManageBank()) {
       location.replace("/")
@@ -858,7 +844,7 @@ if (!accessReady || page === "login") {
     } else if (page === "subject") {
       void bootExamPage(requestedSubject || activeSubject, "nav-home", loadSubject)
     } else if (page === "rankings") {
-      void bootExamPage("排名", "nav-rankings", loadRankings)
+      location.replace("/")
     } else {
       $("exam-app").classList.add("practice-home")
       void bootExamPage("PTA 刷题", "nav-home", loadPracticeHome)

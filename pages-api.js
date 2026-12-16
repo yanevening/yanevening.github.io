@@ -150,6 +150,5 @@ export async function api(method, url, body) {
     if (!problem || isProgrammingQuestion(problem)) throw Object.assign(new Error("题目不存在"), { status: 404 })
     return { problemSetProblem: problem }
   }
-  if (path === bankRoutes + "/common-rankings") return { commonRankings: [], userById: {} }
   throw new Error("此操作在公开刷题版尚不可用")
 }
