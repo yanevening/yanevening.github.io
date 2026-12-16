@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#6a5ae0">
 <title>PTA 刷题</title>
-<link rel="stylesheet" href="/style.css?v=mobile-header-20261215">
+<link rel="stylesheet" href="/style.css?v=subject-first-20261216">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="stylesheet" href="/account.css?v=modao-20261126">
 </head>
@@ -29,11 +29,12 @@
       </div>
       <span class="ps-name" id="ps-name"></span>
       <nav class="practice-menu" aria-label="主导航">
-        <a id="nav-home" class="nav-primary" href="/"><svg class="icon"><use href="#pat-home"/></svg><span>首页</span></a>
-        <a id="nav-problems" class="nav-primary" href="/?page=problems"><svg class="icon"><use href="#pat-book"/></svg><span>题库</span></a>
-        <a id="nav-records" class="nav-primary" href="/?page=records">刷题记录</a>
-        <a id="nav-favorites" class="nav-primary" href="/?page=favorites">收藏</a>
-        <span class="nav-secondary">
+        <a id="nav-home" class="nav-primary" href="/" hidden><svg class="icon"><use href="#pat-home"/></svg><span>首页</span></a>
+        <a id="nav-subjects" class="nav-primary" href="/?page=subjects">选科</a>
+        <a id="nav-problems" class="nav-primary" href="/?page=problems" hidden><svg class="icon"><use href="#pat-book"/></svg><span>题库管理</span></a>
+        <a id="nav-records" class="nav-primary" href="/?page=records" hidden>刷题记录</a>
+        <a id="nav-favorites" class="nav-primary" href="/?page=favorites" hidden>收藏</a>
+        <span class="nav-secondary" id="nav-rankings-group" hidden>
           <a id="nav-rankings" class="nav-muted" href="/?page=rankings"><svg class="icon"><use href="#pat-trophy"/></svg><span>排名</span></a>
         </span>
       </nav>
@@ -142,6 +143,6 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script type="module" src="/app.js?v=collections-20261215"></script>
+<script type="module" src="/app.js?v=subject-first-20261216"></script>
 </body>
 </html>

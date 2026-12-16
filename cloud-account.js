@@ -17,12 +17,8 @@ function loginUrl() {
   return "/?" + new URLSearchParams({ page: "login", next: location.pathname + location.search })
 }
 
-function destinationUrl() {
-  const next = new URLSearchParams(location.search).get("next")
-  const destination = next?.startsWith("/") ? new URL(next, location.origin) : null
-  return destination?.origin === location.origin && destination.searchParams.get("page") !== "login"
-    ? destination.href : "/"
-}
+const subjectPickerUrl = "/?page=subjects"
+export const subjectSessionKey = () => "pta-active-subject:" + account.id
 
 export function canUseSite() {
   return Boolean(account && profile?.enabled === true)
@@ -262,7 +258,7 @@ export async function initCloudAccount() {
         : "可以练习共享题目，查看自己的刷题记录和收藏。"
       const active = profile?.enabled === true
       $("cloud-account-enter").hidden = !active || !loginRoute
-      $("cloud-account-enter").href = destinationUrl()
+      $("cloud-account-enter").href = subjectPickerUrl
       syncButton.hidden = !active
       $("cloud-admin-panel").hidden = !active || profile.role !== "admin"
       $("cloud-account-email").textContent = account.email ?? ""
@@ -347,7 +343,8 @@ export async function initCloudAccount() {
           showDialog()
           return
         }
-        location.assign(destinationUrl())
+        sessionStorage.removeItem(subjectSessionKey())
+        location.assign(subjectPickerUrl)
       }
       else message.textContent = "请在当前浏览器打开验证邮件里的链接，完成注册。"
     }, true)
@@ -355,7 +352,7 @@ export async function initCloudAccount() {
   githubButton.onclick = () => void act(async () => {
     await loadClient()
     const { error } = await client.auth.signInWithOAuth({
-      provider: "github", options: { redirectTo: location.origin + "/" },
+      provider: "github", options: { redirectTo: location.origin + subjectPickerUrl },
     })
     if (error) throw error
   })
@@ -377,6 +374,7 @@ export async function initCloudAccount() {
   logoutButton.onclick = () => void act(async () => {
     const { error } = await client.auth.signOut({ scope: "local" })
     if (error) throw error
+    sessionStorage.removeItem(subjectSessionKey())
     location.assign("/?page=login")
   }, true)
 

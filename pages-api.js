@@ -1,6 +1,6 @@
-import { canUseSite, canManageBank } from "./cloud-account.js?v=collections-20261215"
+import { canUseSite, canManageBank } from "./cloud-account.js?v=subject-first-20261216"
 import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
-         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=collections-20261215"
+         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=subject-first-20261216"
 
 const bankRoutes = "/api/problem-sets/2121133349609480192"
 const storagePrefix = "pta-pages:"
@@ -18,7 +18,7 @@ function write(key, value) {
 }
 
 async function loadBank() {
-  bankRequest ??= fetch("/questions.json?v=collections-20261215").then(response => {
+  bankRequest ??= fetch("/questions.json?v=subject-first-20261216").then(response => {
     if (!response.ok) throw new Error("题库加载失败")
     return response.json()
   }).catch(error => {
@@ -102,6 +102,7 @@ export async function api(method, url, body) {
     return publishSharedQuestions(rows)
   }
   if (path === bankRoutes + "/import-problems" && method === "POST") {
+    if (!canManageBank()) throw Object.assign(new Error("只有管理员可以导入题目"), { status: 403 })
     if (!Array.isArray(body?.items) || !body.items.length || body.items.length > 100) {
       throw new Error("每批须有 1–100 道题")
     }
@@ -129,6 +130,9 @@ export async function api(method, url, body) {
     return { imported: added.length, total: all.length + added.length }
   }
   if (path.startsWith(bankRoutes + "/exam-problems/")) {
+    if (method === "DELETE" && !canManageBank()) {
+      throw Object.assign(new Error("只有管理员可以管理题目"), { status: 403 })
+    }
     const id = path.split("/").at(-1)
     const all = await questions()
     const listed = all.find(item => item.id === id)
