@@ -406,10 +406,9 @@ async function loadPracticeHome() {
             <p>共 ${problems.length} 道题，已作答 ${all.done} 道</p>
             <div class="practice-featured-actions">
               <a class="practice-featured-btn" href="${practiceLink(nextTodo, "")}">${all.done ? "继续练习" : "立即开始"} →</a>
-              <button class="btn practice-replay-btn" type="button" data-replay-url="${escapeHtml(practiceLink(problems[0], "replay"))}">重刷本科目</button>
             </div>
             <div class="practice-reset-actions">
-              <button class="btn practice-replay-btn" type="button" data-reset-url="${escapeHtml(practiceLink(problems[0], "replay"))}">
+              <button class="btn" type="button" data-reset-url="${escapeHtml(practiceLink(problems[0], "replay"))}">
                 清空本科目记录并重刷
               </button>
               <a href="/?page=replay-history">重刷历史</a>
@@ -594,13 +593,6 @@ $("page-body").addEventListener("click", event => {
   const resetButton = event.target.closest("[data-reset-url]")
   if (resetButton) {
     confirmSubjectReset(activeSubject, resetButton.dataset.resetUrl)
-    return
-  }
-  const startReplay = event.target.closest("[data-replay-url]")
-  if (startReplay) {
-    try { sessionStorage.removeItem(replayKey(activeSubject)) }
-    catch { toast("本轮进度无法保存在此浏览器") }
-    location.assign(startReplay.dataset.replayUrl)
     return
   }
   const favoriteButton = event.target.closest("[data-remove-favorite]")

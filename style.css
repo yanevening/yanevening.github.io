@@ -768,14 +768,6 @@ main {
   gap: 8px;
   align-items: center;
 }
-.practice-featured-actions .practice-replay-btn {
-  padding: 7px 12px;
-  border-color: #b42449;
-  border-radius: 999px;
-  color: #8e2140;
-  background: transparent;
-}
-.practice-featured-actions .practice-replay-btn:hover { background: #fff2f5; }
 .practice-reset-actions {
   display: flex;
   flex-wrap: wrap;
