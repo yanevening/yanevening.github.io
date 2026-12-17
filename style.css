@@ -776,6 +776,32 @@ main {
   background: transparent;
 }
 .practice-featured-actions .practice-replay-btn:hover { background: #fff2f5; }
+.practice-reset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 7px;
+}
+.practice-reset-actions .btn {
+  background: #fff2f5;
+  color: #8e2140;
+  border-color: #b42449;
+  font-size: 12px;
+}
+.practice-reset-actions a { color: #761c34; font-size: 12px; }
+.replay-history-list { display: grid; gap: 12px; }
+.replay-history-batch { padding: 12px; }
+.replay-history-batch summary { cursor: pointer; padding: 5px; overflow-wrap: anywhere; }
+.replay-history-batch summary > span:last-child {
+  display: inline-block;
+  margin-inline-start: 8px;
+  color: var(--text-light);
+  font-size: 13px;
+}
+.replay-history-batch .exam-table-wrap { margin-top: 10px; }
+#replay-history-more { margin-top: 12px; }
+#reset-subject-error { color: var(--danger); }
 .practice-featured-btn {
   display: inline-flex;
   align-items: center;

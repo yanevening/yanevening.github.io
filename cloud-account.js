@@ -92,7 +92,8 @@ export function readAccountEntries(kind) {
   const prefix = cache + kind + ":"
   return Object.fromEntries(records(prefix).flatMap(key => {
     const entry = read(key)
-    return entry ? [[key.slice(prefix.length), entry]] : []
+    return entry && !(kind === "answer" && entry.payload?.reset === true)
+      ? [[key.slice(prefix.length), entry]] : []
   }))
 }
 
@@ -210,6 +211,45 @@ async function sync({ download = false } = {}) {
 
 export function refreshPracticeRecords() {
   if (canUseSite()) return sync({ download: true })
+}
+
+export async function resetSubjectRecords(subject, questions, operationId) {
+  const { client, userId } = bankConnection()
+  if (!await sync({ download: true })) throw new Error("请先完成云同步，再清空记录。")
+  const { data, error } = await client.rpc("reset_practice_subject", {
+    expected_user: userId,
+    operation_id: operationId,
+    course: subject,
+    questions,
+  })
+  if (error) throw new Error("未能确认清空结果，请在此弹窗重试或查看重刷历史。")
+  const resetTime = Date.parse(data.reset_at)
+  for (const id of data.ids) {
+    const key = cache + "answer:" + id
+    const previous = read(key)
+    if (Date.parse(previous?.edited_at) > resetTime) continue
+    try {
+      localStorage.setItem(key, JSON.stringify({
+        payload: { reset: true, subject },
+        edited_at: data.reset_at,
+      }))
+    } catch {
+      // The committed reset will be picked up on the next download.
+    }
+  }
+}
+
+export async function readReplayHistory(subject, before, limit) {
+  const { client, userId } = bankConnection()
+  const query = client.from("practice_replay_history")
+    .select("id,reset_at,snapshot")
+    .eq("user_id", userId).eq("subject", subject)
+    .order("reset_at", { ascending: false }).order("id", { ascending: false })
+    .limit(limit)
+  if (before) query.lt("reset_at", before)
+  const { data, error } = await query
+  if (error) throw new Error("读取重刷历史失败，请稍后重试。")
+  return data
 }
 
 function guestRecords() {

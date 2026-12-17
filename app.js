@@ -1,8 +1,9 @@
-import { api } from "./pages-api.js?v=practice-flow-20261216"
+import { api } from "./pages-api.js?v=replay-history-20261217"
 import { initCloudAccount, readAccountEntries,
          saveAccountRecord, refreshPracticeRecords,
-         canManageBank, rememberedSubject, rememberSubject, bankConnection } from "./cloud-account.js?v=practice-flow-20261216"
-import { refreshSharedQuestions } from "./shared-bank.js?v=practice-flow-20261216"
+         canManageBank, rememberedSubject, rememberSubject, bankConnection,
+         resetSubjectRecords, readReplayHistory } from "./cloud-account.js?v=replay-history-20261217"
+import { refreshSharedQuestions } from "./shared-bank.js?v=replay-history-20261217"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
 const requestedProblemId = practiceQuery.get("problemSetProblemId")
@@ -24,7 +25,9 @@ function modal(title, html) {
   $("modal").hidden = false
 }
 
-function closeModal() { $("modal").hidden = true }
+function closeModal() {
+  if (!$("modal-close").disabled) $("modal").hidden = true
+}
 
 $("modal-close").onclick = closeModal
 $("modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal() })
@@ -183,7 +186,7 @@ function loadPracticeAnswers() {
   favoriteEntries = readAccountEntries("favorite")
 }
 function savePracticeAnswer(problem, answer, outcome) {
-  const payload = { answer, outcome, title: problem.title, label: problem.label }
+  const payload = { answer, outcome, title: problem.title, label: problem.label, subject: subjectName(problem) }
   try {
     answerEntries[problem.id] = saveAccountRecord("answer", problem.id, payload)
     practiceAnswers[problem.id] = payload
@@ -200,8 +203,9 @@ function setFavorite(id, saved, title, label) {
     return false
   }
 }
-const getPracticeProblems = async () => {
-  const { problems } = await api("GET", `/api/problem-sets/${PSID}/exam-problem-list`)
+const getPracticeProblems = async ({ includeHidden = false } = {}) => {
+  const query = includeHidden ? "?includeHidden=1" : ""
+  const { problems } = await api("GET", `/api/problem-sets/${PSID}/exam-problem-list${query}`)
   return problems
 }
 const replayKey = subject => "pta-replay:" + bankConnection().userId + ":" + subject
@@ -404,6 +408,12 @@ async function loadPracticeHome() {
               <a class="practice-featured-btn" href="${practiceLink(nextTodo, "")}">${all.done ? "继续练习" : "立即开始"} →</a>
               <button class="btn practice-replay-btn" type="button" data-replay-url="${escapeHtml(practiceLink(problems[0], "replay"))}">重刷本科目</button>
             </div>
+            <div class="practice-reset-actions">
+              <button class="btn practice-replay-btn" type="button" data-reset-url="${escapeHtml(practiceLink(problems[0], "replay"))}">
+                清空本科目记录并重刷
+              </button>
+              <a href="/?page=replay-history">重刷历史</a>
+            </div>
           </div>
           <div class="practice-ring-badge" style="--p-total:${overallProgress}%" aria-hidden="true"><span>${overallProgress}%</span></div>
         </section>
@@ -432,6 +442,65 @@ function questionCell(id, problem, payload, scope = "") {
   return problem ? `<a href="${escapeHtml(practiceLink(problem, scope))}">${title}</a>` : title
 }
 
+function recordTime(value) {
+  const timestamp = Date.parse(value)
+  return timestamp > 0 ? `<time datetime="${new Date(timestamp).toISOString()}">${beijingTime.format(timestamp)}</time>` : "未记录"
+}
+
+function recordResult(payload) {
+  const outcome = payload.outcome || (payload.sampleWrong ? "wrong" : "")
+  const label = outcome === "correct" ? "正确" : outcome === "wrong" ? "错误" : "已作答"
+  const style = outcome === "correct" || outcome === "wrong" ? outcome : ""
+  return `<span class="record-result ${style}">${label}</span>`
+}
+
+async function loadReplayHistory() {
+  const size = 5
+  const subject = activeSubject
+  const body = $("page-body")
+  body.innerHTML = `<div class="replay-history-list" id="replay-history-list"></div>
+    <button class="btn" type="button" id="replay-history-more" hidden>加载更早记录</button>`
+  const list = $("replay-history-list")
+  const more = $("replay-history-more")
+  let before
+  async function load() {
+    more.disabled = true
+    $("page-status").textContent = "正在读取重刷历史…"
+    try {
+      const batches = await readReplayHistory(subject, before, size + 1)
+      $("page-status").textContent = before || batches.length ? "" : "本科目还没有清空前的记录。"
+      const displayed = batches.slice(0, size)
+      for (const batch of displayed) {
+        const rows = batch.snapshot
+        const correct = rows.filter(row => row.payload.outcome === "correct").length
+        const wrong = rows.filter(row => row.payload.outcome === "wrong").length
+        list.insertAdjacentHTML("beforeend", `<details class="practice-card replay-history-batch">
+          <summary><span>${recordTime(batch.reset_at)}（北京时间）</span>
+            <span>${rows.length} 道记录 · 答对 ${correct} · 答错 ${wrong}</span></summary>
+          ${rows.length ? `<div class="exam-table-wrap"><table class="exam-table records-table">
+            <thead><tr><th scope="col">题目</th><th scope="col">作答</th><th scope="col">结果</th><th scope="col">更新时间（北京时间）</th></tr></thead>
+            <tbody>${rows.map(({id, payload, edited_at}) => `<tr>
+              <td>${questionCell(id, null, payload)}</td>
+              <td>${escapeHtml(Array.isArray(payload.answer) ? payload.answer.join("、") : payload.answer ?? "—")}</td>
+              <td>${recordResult(payload)}</td><td>${recordTime(edited_at)}</td></tr>`).join("")}</tbody>
+          </table></div>` : '<p>清空前没有作答记录。</p>'}
+        </details>`)
+      }
+      before = displayed.at(-1)?.reset_at ?? before
+      more.hidden = batches.length <= size
+      more.textContent = "加载更早记录"
+    } catch (error) {
+      $("page-status").textContent = error.message
+      more.hidden = false
+      more.textContent = "重试"
+    } finally {
+      more.disabled = false
+    }
+  }
+  more.onclick = load
+  await load()
+}
+
 async function loadRecords() {
   try {
     const catalog = new Map((await getPracticeProblems().catch(() => [])).map(problem => [problem.id, problem]))
@@ -443,13 +512,8 @@ async function loadRecords() {
       <thead><tr><th scope="col">题目</th><th scope="col">结果</th><th scope="col">更新时间（北京时间）</th></tr></thead>
       <tbody>${rows.map(([id, entry]) => {
         const payload = entry.payload
-        const outcome = payload.outcome || (payload.sampleWrong ? "wrong" : "")
-        const result = outcome === "correct" ? "正确" : outcome === "wrong" ? "错误" : "已作答"
-        const timestamp = Date.parse(entry.edited_at)
-        const time = timestamp > 0 ? `<time datetime="${new Date(timestamp).toISOString()}">${beijingTime.format(timestamp)}</time>` : "未记录"
         return `<tr><td>${questionCell(id, catalog.get(id), payload)}</td>
-          <td><span class="record-result ${outcome === "correct" || outcome === "wrong" ? outcome : ""}">${result}</span></td>
-          <td>${time}</td></tr>`
+          <td>${recordResult(payload)}</td><td>${recordTime(entry.edited_at)}</td></tr>`
       }).join("")}</tbody></table></div>`
   } catch (error) {
     $("page-status").textContent = "读取刷题记录失败：" + error.message
@@ -527,6 +591,11 @@ async function loadProblems() {
 
 
 $("page-body").addEventListener("click", event => {
+  const resetButton = event.target.closest("[data-reset-url]")
+  if (resetButton) {
+    confirmSubjectReset(activeSubject, resetButton.dataset.resetUrl)
+    return
+  }
   const startReplay = event.target.closest("[data-replay-url]")
   if (startReplay) {
     try { sessionStorage.removeItem(replayKey(activeSubject)) }
@@ -582,6 +651,42 @@ $("page-body").addEventListener("click", event => {
     }
   }
 })
+
+function confirmSubjectReset(subject, replayUrl) {
+  const operationId = crypto.randomUUID()
+  modal("清空本科目记录并重刷？", `
+    <p>「${escapeHtml(subject)}」的作答和错题记录会存入「重刷历史」，当前进度将归零。</p>
+    <p>收藏及其他科目的记录会保留。</p>
+    <p id="reset-subject-error" role="alert" hidden></p>
+    <div class="modal-actions">
+      <button id="reset-subject-cancel" class="btn" type="button">取消</button>
+      <button id="reset-subject-confirm" class="btn btn-danger-solid" type="button">确认清空并重刷</button>
+    </div>`)
+  const confirm = $("reset-subject-confirm")
+  const cancel = $("reset-subject-cancel")
+  const close = $("modal-close")
+  const error = $("reset-subject-error")
+  cancel.onclick = closeModal
+  cancel.focus()
+  confirm.onclick = async () => {
+    for (const control of [confirm, cancel, close]) control.disabled = true
+    error.hidden = true
+    confirm.textContent = "正在归档并清空…"
+    try {
+      const questions = (await getPracticeProblems({ includeHidden: true }))
+        .filter(problem => subjectName(problem) === subject)
+        .map(({ id, title, label }) => ({ id, title, label }))
+      await resetSubjectRecords(subject, questions, operationId)
+      try { sessionStorage.removeItem(replayKey(subject)) } catch {}
+      location.assign(replayUrl)
+    } catch (failure) {
+      error.textContent = failure.message
+      error.hidden = false
+      confirm.textContent = "重试清空并重刷"
+      for (const control of [confirm, cancel, close]) control.disabled = false
+    }
+  }
+}
 
 function openBankImport(shared) {
   modal(shared ? "发布共享题目" : "导入到本机", `
@@ -884,7 +989,10 @@ if (!accessReady || page === "login") {
       $("btn-publish-problems").hidden = false
       void bootExamPage("题库管理", "nav-problems", loadProblems)
     } else if (page === "records") {
+      $("records-history-link").hidden = false
       void bootExamPage("刷题记录", "nav-records", loadRecords)
+    } else if (page === "replay-history") {
+      void bootExamPage(`${activeSubject} · 重刷历史`, "nav-records", loadReplayHistory)
     } else if (page === "favorites") {
       void bootExamPage("收藏题目", "nav-favorites", loadFavorites)
     } else if (page === "subject") {

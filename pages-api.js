@@ -1,6 +1,6 @@
-import { canUseSite, canManageBank } from "./cloud-account.js?v=practice-flow-20261216"
+import { canUseSite, canManageBank } from "./cloud-account.js?v=replay-history-20261217"
 import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
-         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=practice-flow-20261216"
+         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=replay-history-20261217"
 
 const bankRoutes = "/api/problem-sets/2121133349609480192"
 const storagePrefix = "pta-pages:"
@@ -18,7 +18,7 @@ function write(key, value) {
 }
 
 async function loadBank() {
-  bankRequest ??= fetch("/questions.json?v=practice-flow-20261216").then(response => {
+  bankRequest ??= fetch("/questions.json?v=replay-history-20261217").then(response => {
     if (!response.ok) throw new Error("题库加载失败")
     return response.json()
   }).catch(error => {
@@ -28,10 +28,10 @@ async function loadBank() {
   return bankRequest
 }
 
-async function questions() {
+async function questions(includeHidden = false) {
   const bank = await loadBank()
   const { added, deleted } = read("questions", { added: [], deleted: [] })
-  const excluded = new Set([...deleted, ...bank.retiredIds])
+  const excluded = new Set([...bank.retiredIds, ...(includeHidden ? [] : deleted)])
   const byId = new Map(added.map(question => [question.id, { ...question, subject: question.subject || "本机题库" }]))
   for (const question of cachedSharedQuestions()) byId.set(question.id, question)
   for (const question of bank.problems) byId.set(question.id, { ...question, subject: question.subject || "Java" })
@@ -82,7 +82,8 @@ export async function api(method, url, body) {
     return { problemSet: { name } }
   }
   if (path === bankRoutes + "/exam-problem-list") {
-    const problems = (await questions()).map(summary)
+    const query = new URLSearchParams(url.split("?", 2)[1])
+    const problems = (await questions(query.get("includeHidden") === "1")).map(summary)
     return { total: problems.length, problems }
   }
   if (path === bankRoutes + "/publish-problems" && method === "POST") {
