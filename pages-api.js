@@ -5,6 +5,11 @@ import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
 const bankRoutes = "/api/problem-sets/2121133349609480192"
 const storagePrefix = "pta-pages:"
 const compareLabels = new Intl.Collator("zh-CN", { numeric: true })
+export const PRACTICE_TYPES = {
+  TRUE_FALSE: "判断题", SINGLE_CHOICE: "单选题", MULTIPLE_CHOICE: "多选题",
+  PROGRAM_FILL_IN: "程序填空题", IMPORTED_REVIEW: "其他题目",
+}
+const typeOrder = new Map(Object.keys(PRACTICE_TYPES).map((type, order) => [type, order]))
 let bankRequest
 
 function read(key, fallback) {
@@ -37,7 +42,10 @@ async function questions(includeHidden = false) {
   for (const question of bank.problems) byId.set(question.id, { ...question, subject: question.subject || "Java" })
   return [...byId.values()]
     .filter(question => !excluded.has(question.id) && !isProgrammingQuestion(question))
-    .sort((a, b) => (a.bankOrder ?? 0) - (b.bankOrder ?? 0) || compareLabels.compare(a.label, b.label))
+    .sort((a, b) =>
+      (typeOrder.get(a.type) ?? typeOrder.size) - (typeOrder.get(b.type) ?? typeOrder.size)
+      || (a.bankOrder ?? 0) - (b.bankOrder ?? 0)
+      || compareLabels.compare(a.label, b.label))
 }
 
 function summary({ id, label, title, type, score, subject, chapter, content, blocks, shared, searchable }) {

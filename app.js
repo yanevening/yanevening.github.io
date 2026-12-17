@@ -1,4 +1,4 @@
-import { api } from "./pages-api.js?v=replay-history-20261217"
+import { api, PRACTICE_TYPES } from "./pages-api.js?v=question-order-20261217"
 import { initCloudAccount, readAccountEntries,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
@@ -51,10 +51,6 @@ function renderQuestionBlocks(blocks) {
   }).join("")
 }
 
-const PRACTICE_TYPES = {
-  TRUE_FALSE: "判断题", SINGLE_CHOICE: "单选题", MULTIPLE_CHOICE: "多选题",
-  PROGRAM_FILL_IN: "程序填空题", IMPORTED_REVIEW: "其他题目",
-}
 const practiceScope = practiceQuery.get("scope") || ""
 const isReplay = practiceScope === "replay"
 const practiceKeyword = practiceQuery.get("q") || ""
