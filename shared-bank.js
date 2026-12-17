@@ -4,7 +4,7 @@ const table = "shared_practice_questions"
 const questionId = /^\d{1,32}$/
 const imageData = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
 const choiceTypes = new Set(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE"])
-const types = new Set([...choiceTypes, "PROGRAM_FILL_IN", "IMPORTED_REVIEW"])
+const types = new Set([...choiceTypes, "PROGRAM_FILL_IN", "COMPREHENSIVE", "IMPORTED_REVIEW"])
 const programmingTypes = new Set(["programming", "编程题"])
 export function isProgrammingQuestion(item) {
   return [item.type, item.typeLabel, item.sourceType].some(value =>
@@ -117,6 +117,13 @@ export function normalizeSharedQuestion(item, defaults = {}) {
   }
   if (type === "PROGRAM_FILL_IN") {
     question.blankAnswers = (item.blankAnswers ?? []).map(answer => text(answer, "填空答案", 2000))
+    if (item.blankCount != null) {
+      if (!Number.isInteger(item.blankCount) || item.blankCount < 1 || item.blankCount > 60 ||
+          (question.blankAnswers.length && question.blankAnswers.length !== item.blankCount)) {
+        throw new Error("填空数量必须为 1–60，且与已提供的答案数量一致")
+      }
+      question.blankCount = item.blankCount
+    }
   }
   return question
 }

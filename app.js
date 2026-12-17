@@ -1,9 +1,9 @@
-import { api, PRACTICE_TYPES } from "./pages-api.js?v=question-order-20261217"
+import { api, PRACTICE_TYPES } from "./pages-api.js?v=question-types-20261217"
 import { initCloudAccount, readAccountEntries,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
          resetSubjectRecords, readReplayHistory } from "./cloud-account.js?v=replay-history-20261217"
-import { refreshSharedQuestions } from "./shared-bank.js?v=replay-history-20261217"
+import { refreshSharedQuestions } from "./shared-bank.js?v=question-types-20261217"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
 const requestedProblemId = practiceQuery.get("problemSetProblemId")
@@ -349,7 +349,7 @@ async function loadPracticeHome() {
     const otherDone = Math.max(0, all.done - all.correct - all.wrong)
     const pCorrect = problems.length ? (all.correct / problems.length * 100) : 0
     const pDone = problems.length ? ((all.correct + all.wrong + otherDone) / problems.length * 100) : 0
-    const deckIcons = { "": "ALL", wrong: "!", TRUE_FALSE: "T/F", SINGLE_CHOICE: "A", MULTIPLE_CHOICE: "A+", PROGRAM_FILL_IN: "{}", IMPORTED_REVIEW: "?" }
+    const deckIcons = { "": "ALL", wrong: "!", TRUE_FALSE: "T/F", SINGLE_CHOICE: "A", MULTIPLE_CHOICE: "A+", PROGRAM_FILL_IN: "{}", COMPREHENSIVE: "综", IMPORTED_REVIEW: "?" }
     const deck = (title, items, scope, action) => {
       const { done } = practiceProgress(items)
       const first = scope === "wrong" ? items[0] : items.find(p => !hasPracticeAnswer(p)) || items[0]
@@ -786,7 +786,8 @@ async function loadReviewProblem() {
     const isMultiple = problem.type === "MULTIPLE_CHOICE"
     const isChoice = ["SINGLE_CHOICE", "TRUE_FALSE", "MULTIPLE_CHOICE"].includes(problem.type)
     const blanks = problem.blankAnswers || []
-    const canAnswer = isChoice || blanks.length > 0
+    const blankCount = blanks.length || (problem.type === "PROGRAM_FILL_IN" ? problem.blankCount || 0 : 0)
+    const canAnswer = isChoice || blankCount > 0
     const typeLabel = PRACTICE_TYPES[problem.type] || problem.typeLabel || "题目"
     const back = practiceScope === "subject" ? [subjectUrl(subject), "返回学科题集"]
       : practiceScope === "favorites" ? ["/?page=favorites", "返回收藏"]
@@ -812,7 +813,7 @@ async function loadReviewProblem() {
             <input type="${isMultiple ? "checkbox" : "radio"}" name="answer" value="${escapeHtml(value)}" ${isMultiple ? "" : "required"}>
             <b>${escapeHtml(value)}</b><span>${escapeHtml(text)}</span>
           </label>`).join("")}
-        </fieldset>` : `<div class="fill-practice-inputs">${blanks.map((_, i) => `<label>
+        </fieldset>` : `<div class="fill-practice-inputs">${Array.from({ length: blankCount }, (_, i) => `<label>
           第 ${i + 1} 空 <input type="text" name="answer" autocomplete="off" spellcheck="false" required>
         </label>`).join("")}</div>`}
         <button class="btn primary review-inline-submit" type="submit">确认</button>
@@ -820,7 +821,7 @@ async function loadReviewProblem() {
       </form>` : `
         ${problem.options?.length ? `<ul>${problem.options.map(({ value, text }) =>
           `<li>${escapeHtml(value)}. ${escapeHtml(text)}</li>`).join("")}</ul>` : ""}
-        <p class="review-note">此题可查看导出的题面与选项。</p>`}
+        ${problem.type === "COMPREHENSIVE" ? "" : '<p class="review-note">此题可查看导出的题面与选项。</p>'}`}
       ${problem.referenceAnswer || problem.explanation ? `<details class="question-explanation">
         <summary>参考答案与解析</summary>
         ${problem.referenceAnswer ? `<p><strong>参考答案</strong> ${escapeHtml(problem.referenceAnswer)}</p>` : ""}
@@ -877,9 +878,9 @@ async function loadReviewProblem() {
             label.classList.toggle("wrong", !!outcome && input.checked && !expected.includes(input.value))
           } else {
             input.value = values[i] || ""
-            const blankMatches = normalizeBlank(expected[i]) === normalizeBlank(input.value)
+            const blankMatches = !!outcome && normalizeBlank(expected[i]) === normalizeBlank(input.value)
             label.classList.toggle("correct", blankMatches)
-            label.classList.toggle("wrong", !blankMatches)
+            label.classList.toggle("wrong", !!outcome && !blankMatches)
           }
         })
         const result = $("review-result")

@@ -1,13 +1,13 @@
 import { canUseSite, canManageBank } from "./cloud-account.js?v=replay-history-20261217"
 import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
-         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=replay-history-20261217"
+         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=question-types-20261217"
 
 const bankRoutes = "/api/problem-sets/2121133349609480192"
 const storagePrefix = "pta-pages:"
 const compareLabels = new Intl.Collator("zh-CN", { numeric: true })
 export const PRACTICE_TYPES = {
   TRUE_FALSE: "判断题", SINGLE_CHOICE: "单选题", MULTIPLE_CHOICE: "多选题",
-  PROGRAM_FILL_IN: "程序填空题", IMPORTED_REVIEW: "其他题目",
+  PROGRAM_FILL_IN: "程序填空题", COMPREHENSIVE: "综合题", IMPORTED_REVIEW: "其他题目",
 }
 const typeOrder = new Map(Object.keys(PRACTICE_TYPES).map((type, order) => [type, order]))
 let bankRequest

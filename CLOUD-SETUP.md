@@ -26,7 +26,7 @@
 
 ## 发布共享题库
 
-各科目统一按判断题、单选题、多选题、程序填空题的顺序练习，参考题排在最后。导入文件中的行序不影响题型顺序。
+各科目统一按判断题、单选题、多选题、程序填空题、综合题的顺序练习，其他题目排在最后。导入文件中的行序不影响题型顺序。
 
 1. 在 SQL Editor 执行 [共享题库迁移](supabase/migrations/20261215000000_shared_practice_bank.sql)，再部署站点文件。
 2. 使用已启用的管理员账号打开「题库管理 → 发布共享题目」。每批可选多个 UTF-8 JSON 文件，合计 1–100 道题、最多 5 MiB。
@@ -55,5 +55,5 @@
 ```
 
 - `id` 采用 1–32 位数字字符串。题号 `label` 和标题用于展示。学科或章节变动时，原题的 ID 始终保留，答题记录通过 ID 关联。内置题和已下架题的 ID 均已预留，一个 ID 冲突会拒绝整批写入。
-- 题型可填 `SINGLE_CHOICE`、`MULTIPLE_CHOICE`、`TRUE_FALSE`、`PROGRAM_FILL_IN` 或 `IMPORTED_REVIEW`。填空答案使用 `blankAnswers` 字符串数组。
+- 题型可填 `SINGLE_CHOICE`、`MULTIPLE_CHOICE`、`TRUE_FALSE`、`PROGRAM_FILL_IN`、`COMPREHENSIVE` 或 `IMPORTED_REVIEW`。填空答案使用 `blankAnswers` 字符串数组。只提供 `blankCount` 时，显示对应数量的输入框，提交后可查看解析。
 - 图文题可提供 `blocks` 数组。文字、代码和小标题使用 `{ "kind": "text", "text": "…" }`，其中 `kind` 也可为 `code` 或 `heading`。图片用 `{ "kind": "image", "src": "data:image/png;base64,…", "alt": "图示说明" }`，支持 PNG 和 JPEG。单张图编码后最多 1,800,000 字符，单题在数据库中的正文最多 2 MiB。首页只下载共享题摘要，打开一道题才读取其正文和配图。
