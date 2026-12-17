@@ -763,7 +763,19 @@ main {
 }
 .practice-featured-actions {
   margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
+.practice-featured-actions .practice-replay-btn {
+  padding: 7px 12px;
+  border-color: #b42449;
+  border-radius: 999px;
+  color: #8e2140;
+  background: transparent;
+}
+.practice-featured-actions .practice-replay-btn:hover { background: #fff2f5; }
 .practice-featured-btn {
   display: inline-flex;
   align-items: center;

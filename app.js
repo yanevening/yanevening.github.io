@@ -1,7 +1,7 @@
 import { api } from "./pages-api.js?v=practice-flow-20261216"
 import { initCloudAccount, readAccountEntries,
          saveAccountRecord, refreshPracticeRecords,
-         canManageBank, rememberedSubject, rememberSubject } from "./cloud-account.js?v=practice-flow-20261216"
+         canManageBank, rememberedSubject, rememberSubject, bankConnection } from "./cloud-account.js?v=practice-flow-20261216"
 import { refreshSharedQuestions } from "./shared-bank.js?v=practice-flow-20261216"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
@@ -53,6 +53,7 @@ const PRACTICE_TYPES = {
   PROGRAM_FILL_IN: "程序填空题", IMPORTED_REVIEW: "其他题目",
 }
 const practiceScope = practiceQuery.get("scope") || ""
+const isReplay = practiceScope === "replay"
 const practiceKeyword = practiceQuery.get("q") || ""
 const requestedSubject = practiceQuery.get("subject") || ""
 let activeSubject = ""
@@ -95,7 +96,7 @@ function practiceLink(problem, scope = practiceScope, keyword = practiceKeyword,
   const query = new URLSearchParams({ page: "review", problemSetProblemId: problem.id })
   if (scope) query.set("scope", scope)
   if (scope === "browse" && keyword.trim()) query.set("q", keyword.trim())
-  if (scope === "subject" && subject) query.set("subject", subject)
+  if ((scope === "subject" || scope === "replay") && subject) query.set("subject", subject)
   return "/?" + query
 }
 
@@ -203,8 +204,15 @@ const getPracticeProblems = async () => {
   const { problems } = await api("GET", `/api/problem-sets/${PSID}/exam-problem-list`)
   return problems
 }
-const practiceOutcome = problem => {
-  const saved = practiceAnswers[problem.id]?.outcome
+const replayKey = subject => "pta-replay:" + bankConnection().userId + ":" + subject
+
+function readReplayAnswers(subject) {
+  try { return JSON.parse(sessionStorage.getItem(replayKey(subject))) || {} }
+  catch { return {} }
+}
+
+const practiceOutcome = (problem, answers = practiceAnswers) => {
+  const saved = answers[problem.id]?.outcome
   return saved === "correct" || saved === "wrong" ? saved : ""
 }
 const practiceGroup = (problems, currentId) => {
@@ -218,25 +226,26 @@ const practiceGroup = (problems, currentId) => {
   if (Object.hasOwn(PRACTICE_TYPES, practiceScope)) return problems.filter(p => p.type === practiceScope || p.id === currentId)
   return problems
 }
-const hasPracticeAnswer = problem => Boolean(practiceOutcome(problem) || practiceAnswers[problem.id]?.answer)
+const hasPracticeAnswer = (problem, answers = practiceAnswers) =>
+  Boolean(practiceOutcome(problem, answers) || answers[problem.id]?.answer)
 const practiceProgress = problems => {
   const correct = problems.filter(p => practiceOutcome(p) === "correct").length
   const wrong = problems.filter(p => practiceOutcome(p) === "wrong").length
-  const done = problems.filter(hasPracticeAnswer).length
+  const done = problems.filter(p => hasPracticeAnswer(p)).length
   return { correct, wrong, done }
 }
 const percent = (n, total) => total ? Math.round(n / total * 100) : 0
 const progressBar = (done, total) =>
   `<progress class="practice-progress" value="${done}" max="${total || 1}" aria-label="练习进度"></progress>`
 
-function renderAnswerProgress(container, problems, index) {
+function renderAnswerProgress(container, problems, index, answers = practiceAnswers) {
   if (!container || index < 0) return
-  const completed = problems.filter(hasPracticeAnswer).length
+  const completed = problems.filter(problem => hasPracticeAnswer(problem, answers)).length
   const menuWasOpen = !!container.querySelector("details[open]")
   const scrollTop = container.querySelector(".answer-progress-links")?.scrollTop || 0
   const links = problems.map((problem, offset) => {
-    const status = practiceOutcome(problem) === "wrong" ? "wrong"
-      : hasPracticeAnswer(problem) ? "completed" : "incomplete"
+    const status = practiceOutcome(problem, answers) === "wrong" ? "wrong"
+      : hasPracticeAnswer(problem, answers) ? "completed" : "incomplete"
     const statusText = { completed: "已完成", incomplete: "未完成", wrong: "回答错误" }[status]
     const label = `第 ${offset + 1} 题 · ${statusText} · ${problem.label} ${problem.title}`
     return `<a class="${status}" href="${practiceLink(problem)}" title="${escapeHtml(label)}"
@@ -393,6 +402,7 @@ async function loadPracticeHome() {
             <p>共 ${problems.length} 道题，已作答 ${all.done} 道</p>
             <div class="practice-featured-actions">
               <a class="practice-featured-btn" href="${practiceLink(nextTodo, "")}">${all.done ? "继续练习" : "立即开始"} →</a>
+              <button class="btn practice-replay-btn" type="button" data-replay-url="${escapeHtml(practiceLink(problems[0], "replay"))}">重刷本科目</button>
             </div>
           </div>
           <div class="practice-ring-badge" style="--p-total:${overallProgress}%" aria-hidden="true"><span>${overallProgress}%</span></div>
@@ -517,6 +527,13 @@ async function loadProblems() {
 
 
 $("page-body").addEventListener("click", event => {
+  const startReplay = event.target.closest("[data-replay-url]")
+  if (startReplay) {
+    try { sessionStorage.removeItem(replayKey(activeSubject)) }
+    catch { toast("本轮进度无法保存在此浏览器") }
+    location.assign(startReplay.dataset.replayUrl)
+    return
+  }
   const favoriteButton = event.target.closest("[data-remove-favorite]")
   if (favoriteButton) {
     const id = favoriteButton.dataset.removeFavorite
@@ -671,6 +688,7 @@ async function loadReviewProblem() {
     const previous = problems[index - 1]
     const next = problems[index + 1]
     const nextControl = next ? `<a class="btn primary review-nav-next" href="${reviewLink(next)}">下一题 →</a>`
+      : isReplay ? '<a class="btn review-nav-next" href="/">结束重刷</a>'
       : '<button class="btn review-nav-next" type="button" disabled>下一题 →</button>'
     const isMultiple = problem.type === "MULTIPLE_CHOICE"
     const isChoice = ["SINGLE_CHOICE", "TRUE_FALSE", "MULTIPLE_CHOICE"].includes(problem.type)
@@ -686,6 +704,7 @@ async function loadReviewProblem() {
     $("page-body").innerHTML = `<section id="review-answer-progress" class="answer-progress" aria-live="polite"></section>
     <section class="practice-card review-card">
       <header class="practice-question-meta"><strong>第 ${index + 1} 题</strong>
+        ${isReplay ? '<span class="practice-chip type">重刷</span>' : ""}
         <span class="practice-chip type">${escapeHtml(typeLabel)}</span>
         ${problem.score == null ? "" : `<span class="practice-score-pill">${escapeHtml(problem.score)} 分</span>`}
         <span class="practice-label-pill">${escapeHtml(problem.label)}</span>
@@ -725,7 +744,9 @@ async function loadReviewProblem() {
     </nav>`
 
     const progress = $("review-answer-progress")
-    renderAnswerProgress(progress, problems, index)
+    const replayAnswers = isReplay ? readReplayAnswers(subject) : undefined
+    const showProgress = () => renderAnswerProgress(progress, problems, index, replayAnswers)
+    showProgress()
     const favoriteButton = $("toggle-favorite")
     function updateFavoriteButton() {
       const saved = isFavorite(problem.id)
@@ -742,7 +763,7 @@ async function loadReviewProblem() {
     }
     window.addEventListener("practice-records-updated", ({ detail }) => {
       if (detail.includes("favorite:" + problem.id)) updateFavoriteButton()
-      if (detail.some(key => key.startsWith("answer:"))) renderAnswerProgress(progress, problems, index)
+      if (!isReplay && detail.some(key => key.startsWith("answer:"))) showProgress()
     })
     if (canAnswer) {
       const form = $("review-answer")
@@ -775,13 +796,13 @@ async function loadReviewProblem() {
           : outcome === "correct" ? "回答正确" : `回答错误，参考答案为 ${expected.join("、")}。`
         return outcome
       }
-      const previousAnswer = practiceAnswers[problem.id]?.answer
+      const previousAnswer = (replayAnswers ?? practiceAnswers)[problem.id]?.answer
       if (previousAnswer && practiceScope !== "wrong") markAnswer(previousAnswer)
       let edited = false
       form.addEventListener("input", () => { edited = true })
       window.addEventListener("practice-records-updated", ({ detail }) => {
         const saved = practiceAnswers[problem.id]?.answer
-        if (saved && !edited && practiceScope !== "wrong" && detail.includes("answer:" + problem.id)) markAnswer(saved)
+        if (!isReplay && saved && !edited && practiceScope !== "wrong" && detail.includes("answer:" + problem.id)) markAnswer(saved)
       })
       form.onsubmit = event => {
         event.preventDefault()
@@ -794,7 +815,12 @@ async function loadReviewProblem() {
         const outcome = markAnswer(answer)
         if (explanation) explanation.open = true
         savePracticeAnswer(problem, answer, outcome)
-        renderAnswerProgress(progress, problems, index)
+        if (replayAnswers) {
+          replayAnswers[problem.id] = { answer, outcome }
+          try { sessionStorage.setItem(replayKey(subject), JSON.stringify(replayAnswers)) }
+          catch { toast("本轮进度无法保存在此浏览器") }
+        }
+        showProgress()
         if (matchMedia("(max-width: 640px)").matches) $("review-result").scrollIntoView({ block: "nearest" })
       }
     }
