@@ -1,9 +1,9 @@
-import { api, PRACTICE_TYPES } from "./pages-api.js?v=question-types-20261217"
+import { api, PRACTICE_TYPES } from "./pages-api.js?v=classified-questions-20261217"
 import { initCloudAccount, readAccountEntries,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
          resetSubjectRecords, readReplayHistory } from "./cloud-account.js?v=replay-history-20261217"
-import { refreshSharedQuestions } from "./shared-bank.js?v=question-types-20261217"
+import { refreshSharedQuestions } from "./shared-bank.js?v=classified-questions-20261217"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
 const requestedProblemId = practiceQuery.get("problemSetProblemId")

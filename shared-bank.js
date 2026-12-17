@@ -79,9 +79,10 @@ export function normalizeSharedQuestion(item, defaults = {}) {
   const content = text(item.content ?? item.stem ?? "", "题面", 40000, false)
   const title = text(item.title ?? (content.split(/\r?\n/, 1)[0].slice(0, 100) || ""), "标题", 160)
   const label = text(String(item.label ?? item.qno ?? id), "题号", 64)
+  const fillIn = [item.typeLabel, item.sourceType, defaults.sourceType].some(label => label === "填空题" || label === "程序填空题")
   const type = item.type === "single" || item.typeLabel === "单选题"
     ? "SINGLE_CHOICE" : types.has(item.type) ? item.type
-    : item.typeLabel === "程序填空题" || defaults.sourceType === "程序填空题" ? "PROGRAM_FILL_IN" : "IMPORTED_REVIEW"
+    : fillIn ? "PROGRAM_FILL_IN" : "IMPORTED_REVIEW"
   const options = (item.options ?? []).map(option => ({
     value: text(option.value, "选项编号", 32),
     text: text(option.text, "选项内容", 8000),
