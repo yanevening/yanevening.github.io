@@ -60,7 +60,24 @@ const chapterName = problem => problem.chapter || "未分类"
 const subjectName = problem => problem.subject || "Java"
 const subjectUrl = subject => "/?" + new URLSearchParams({ page: "subject", subject })
 
+function updateSubjectAnnouncement(subject) {
+  let announcement = $("subject-announcement")
+  if (!announcement) {
+    announcement = document.createElement("div")
+    announcement.id = "subject-announcement"
+    announcement.setAttribute("role", "note")
+    announcement.style.cssText = "background:#fff3cd;color:#664d03;padding:10px 16px;margin-bottom:16px;border:1px solid #ffecb5;border-radius:8px;font-size:14px;line-height:1.5"
+    announcement.textContent = "公告：老师整理的期末复习题集已同步至刷题站"
+    const pageBody = $("page-body")
+    pageBody.parentNode.insertBefore(announcement, pageBody)
+  }
+  const currentPage = practiceQuery.get("page")
+  const onSubjectPage = !currentPage || currentPage === "subject" || currentPage === "review"
+  announcement.style.display = subject === "前端技术" && onSubjectPage ? "" : "none"
+}
+
 function showCurrentSubject(subject) {
+   updateSubjectAnnouncement(subject)
   activeSubject = subject
   $("ps-name").textContent = subject
   $("current-subject").hidden = false
