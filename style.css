@@ -2145,3 +2145,25 @@ main {
   .practice-menu a,
   #exam-app.practice-quiz .practice-menu a { padding-inline: 4px; }
 }
+.bank-subject-group {
+  margin-top: 24px;
+}
+.bank-subject-group:first-child {
+  margin-top: 0;
+}
+.bank-subject-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 2px 12px;
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 800;
+}
+.bank-subject-title::before {
+  content: "";
+  width: 5px;
+  height: 20px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--primary), var(--primary-2));
+}
