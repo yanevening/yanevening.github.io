@@ -67,7 +67,7 @@ function updateSubjectAnnouncement(subject) {
     announcement.id = "subject-announcement"
     announcement.setAttribute("role", "note")
     announcement.style.cssText = "background:#fff3cd;color:#664d03;padding:10px 16px;margin-bottom:16px;border:1px solid #ffecb5;border-radius:8px;font-size:14px;line-height:1.5"
-    announcement.textContent = "公告：老师整理的期末复习题集已同步至刷题站"
+    announcement.textContent = "公告：老师整理的期末复习题集已同步至刷题站，本科目题集答案以老师的复习题为正确答案"
     const pageBody = $("page-body")
     pageBody.parentNode.insertBefore(announcement, pageBody)
   }
