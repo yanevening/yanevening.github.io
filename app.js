@@ -582,7 +582,19 @@ async function loadProblems() {
   try {
     const problems = await getPracticeProblems()
     $("page-status").innerHTML = problems.length ? `共 <strong>${problems.length}</strong> 道题` : "暂无题目。"
-    $("page-body").innerHTML = `<ul class="exam-problems">${problems.map(problem => {
+       const groups = []
+    const bySubject = new Map()
+    for (const problem of problems) {
+      const subject = subjectName(problem)
+      if (!bySubject.has(subject)) {
+        const group = { subject, problems: [] }
+        bySubject.set(subject, group)
+        groups.push(group)
+      }
+      bySubject.get(subject).problems.push(problem)
+    }
+    $("page-body").innerHTML = groups.map(group => `<section class="bank-subject-group"><h2 class="bank-subject-title">${escapeHtml(group.subject)} · ${group.problems.length} 题</h2><ul class="exam-problems">${group.problems.map(problem => {
+
       const outcome = practiceOutcome(problem)
       const href = practiceLink(problem, "")
       const displayStatus = PRACTICE_TYPES[problem.type] || "查看题面"
@@ -594,7 +606,8 @@ async function loadProblems() {
         <span class="exam-problem-status"><i class="${dotClass}" aria-hidden="true"></i>${displayStatus}</span>
       </a><button class="btn problem-delete" data-delete-problem="${escapeHtml(problem.id)}"
         aria-label="在本机隐藏 ${escapeHtml(problem.label)} ${escapeHtml(problem.title)}">隐藏</button></li>`
-    }).join("")}</ul>`
+    }).join("")}</ul></section>`).join("")
+
   } catch (e) {
     $("page-status").textContent = "读取题目列表失败：" + e.message
   }
