@@ -10,7 +10,13 @@ export const PRACTICE_TYPES = {
   PROGRAM_FILL_IN: "填空题", COMPREHENSIVE: "综合题", IMPORTED_REVIEW: "其他题目",
 }
 const typeOrder = new Map(Object.keys(PRACTICE_TYPES).map((type, order) => [type, order]))
-let bankRequest
+const detailCache = new Map()
+function questionDetail(id) {
+  if (!detailCache.has(id)) {
+    detailCache.set(id, getSharedQuestion(id).catch(error => { detailCache.delete(id); throw error }))
+  }
+  return detailCache.get(id)
+}
 
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(storagePrefix + key)) ?? fallback }
@@ -22,24 +28,12 @@ function write(key, value) {
   catch { throw new Error("浏览器存储空间不足或已禁用") }
 }
 
-async function loadBank() {
-  bankRequest ??= fetch("/questions.json?v=replay-history-20261217").then(response => {
-    if (!response.ok) throw new Error("题库加载失败")
-    return response.json()
-  }).catch(error => {
-    bankRequest = undefined
-    throw error
-  })
-  return bankRequest
-}
 
 async function questions(includeHidden = false) {
-  const bank = await loadBank()
   const { added, deleted } = read("questions", { added: [], deleted: [] })
-  const excluded = new Set([...bank.retiredIds, ...(includeHidden ? [] : deleted)])
+  const excluded = new Set(includeHidden ? [] : deleted)
   const byId = new Map(added.map(question => [question.id, { ...question, subject: question.subject || "本机题库" }]))
   for (const question of cachedSharedQuestions()) byId.set(question.id, question)
-  for (const question of bank.problems) byId.set(question.id, { ...question, subject: question.subject || "Java" })
   return [...byId.values()]
     .filter(question => !excluded.has(question.id) && !isProgrammingQuestion(question))
     .sort((a, b) =>
@@ -48,9 +42,9 @@ async function questions(includeHidden = false) {
       || compareLabels.compare(a.label, b.label))
 }
 
-function summary({ id, label, title, type, score, subject, chapter, content, blocks, shared, searchable }) {
+function summary({ id, label, title, type, score, subject, chapter, content, blocks, shared, searchable, bankOrder }) {
   searchable ??= [content || "", ...(blocks ?? []).map(block => block.text || block.alt || "")].join(" ")
-  return { id, label, title, type, score, subject, chapter, shared, searchable }
+  return { id, label, title, type, score, subject, chapter, shared, searchable, bankOrder }
 }
 
 function importedQuestion(item, defaults) {
@@ -86,7 +80,7 @@ export async function api(method, url, body) {
   if (!canUseSite()) throw new Error("请先登录已启用的账号")
   const path = url.split("?", 1)[0]
   if (path === bankRoutes + "/exams") {
-    const { name } = await loadBank()
+    const name = "Java程序设计基础题库"
     return { problemSet: { name } }
   }
   if (path === bankRoutes + "/exam-problem-list") {
@@ -130,9 +124,6 @@ export async function api(method, url, body) {
       } catch (error) { throw new Error(`第 ${index + 1} 题：${error.message}`) }
     })
     const restoredIds = new Set(added.map(problem => problem.id))
-    const bank = await loadBank()
-    const originalIds = new Set([...bank.problems.map(problem => problem.id), ...bank.retiredIds])
-    if (added.some(problem => originalIds.has(problem.id))) throw new Error("无法覆盖网站内置题目")
     state.deleted = state.deleted.filter(id => !restoredIds.has(id))
     state.added.push(...added)
     write("questions", state)
@@ -154,9 +145,10 @@ export async function api(method, url, body) {
       return {}
     }
     const hidden = read("questions", { added: [], deleted: [] }).deleted.includes(id)
-    const retired = (await loadBank()).retiredIds.includes(id)
-    const problem = listed && !listed.shared ? listed : hidden || retired ? null : await getSharedQuestion(id)
+    const problem = listed && !listed.shared ? listed : hidden ? null : await questionDetail(id)
     if (!problem || isProgrammingQuestion(problem)) throw Object.assign(new Error("题目不存在"), { status: 404 })
+    const at = all.findIndex(item => item.id === id)
+    for (const next of all.slice(at + 1, at + 4)) if (next.shared) questionDetail(next.id).catch(() => {})
     return { problemSetProblem: problem }
   }
   throw new Error("此操作在公开刷题版尚不可用")
