@@ -47,7 +47,7 @@ function inlineBlankInput(index, expectedLength) {
 }
 
 function renderInlineBlanks(text, blanks, state) {
-  return escapeHtml(text).replace(/【空\s*\d+】/g, () =>
+  return escapeHtml(text).replace(/【空\s*\d+】|_{2,}\s*\d+\s*_{2,}/g, () =>
     inlineBlankInput(state.index, (blanks[state.index++] || "").length))
 }
 
@@ -831,7 +831,7 @@ async function loadReviewProblem() {
     const blankCount = blanks.length || (problem.type === "PROGRAM_FILL_IN" ? problem.blankCount || 0 : 0)
     const canAnswer = isChoice || blankCount > 0
     const blankMarkerCount = ((problem.blocks?.map(b => b.text || "").join("\n")) || problem.content || "")
-      .match(/【空\s*\d+】/g)?.length || 0
+      .match(/【空\s*\d+】|_{2,}\s*\d+\s*_{2,}/g)?.length || 0
     const inlineFill = !isChoice && blankCount > 0 && blankMarkerCount === blankCount
     const typeLabel = PRACTICE_TYPES[problem.type] || problem.typeLabel || "题目"
     const back = practiceScope === "subject" ? [subjectUrl(subject), "返回学科题集"]
