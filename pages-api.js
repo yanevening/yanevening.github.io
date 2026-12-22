@@ -30,8 +30,10 @@ function questionDetail(id) {
   return entry.promise
 }
 
-export function prefetchSharedQuestion(id) {
-  if (canUseSite()) void questionDetail(id).catch(() => {})
+export async function prefetchSharedQuestion(id) {
+  if (!canUseSite()) return false
+  try { return Boolean(await questionDetail(id)) }
+  catch { return false }
 }
 
 function read(key, fallback) {

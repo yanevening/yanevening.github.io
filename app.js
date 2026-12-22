@@ -1,4 +1,4 @@
-import { api, PRACTICE_TYPES, prefetchSharedQuestion } from "./pages-api.js?v=practice-navigation-1"
+import { api, PRACTICE_TYPES, prefetchSharedQuestion } from "./pages-api.js?v=practice-preload-5"
 import { initCloudAccount, readAccountEntries, canUseSite, recheckPracticeAccess,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
@@ -801,6 +801,27 @@ $("btn-publish-problems").onclick = () => openBankImport(true)
 
 let reviewRequest = 0
 let reviewListeners
+let extraPrefetch = Promise.resolve()
+
+function prefetchReviewQuestions([next, ...later], stillCurrent) {
+  const nextReady = next?.shared ? prefetchSharedQuestion(next.id) : true
+  const sharedLater = later.filter(question => question.shared)
+  if (!sharedLater.length) return
+
+  extraPrefetch = extraPrefetch.then(async () => {
+    if (!stillCurrent() || !(await nextReady)) return
+    for (const question of sharedLater) {
+      await new Promise(resolve => {
+        if (window.requestIdleCallback) window.requestIdleCallback(resolve, { timeout: 1000 })
+        else window.setTimeout(resolve, 120)
+      })
+      const connection = navigator.connection
+      if (!stillCurrent() || document.hidden || connection?.saveData ||
+          ["slow-2g", "2g"].includes(connection?.effectiveType)) return
+      await prefetchSharedQuestion(question.id)
+    }
+  })
+}
 
 function initReviewNavigation() {
   const body = $("page-body")
@@ -899,6 +920,7 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
     const progress = $("review-answer-progress")
     const replayAnswers = isReplay ? readReplayAnswers(subject) : undefined
     let questionList, problems, index
+    let navigationVersion = 0
     const showProgress = () => renderAnswerProgress(progress, problems, index, reviewLink, replayAnswers)
     function setNavigation(list) {
       questionList = list
@@ -920,7 +942,11 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
           ${nextControl}
         </div>`
       showProgress()
-      if (next?.shared) prefetchSharedQuestion(next.id)
+      const version = ++navigationVersion
+      if (request === reviewRequest) {
+        prefetchReviewQuestions(problems.slice(index + 1, index + 6),
+          () => request === reviewRequest && version === navigationVersion && !signal.aborted)
+      }
     }
     setNavigation(allProblems)
     window.addEventListener("shared-bank-updated", async () => {
