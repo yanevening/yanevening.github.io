@@ -1,6 +1,6 @@
-import { canUseSite, canManageBank } from "./cloud-account.js?v=replay-history-20261217"
+import { bankConnection, canUseSite, canManageBank } from "./cloud-account.js?v=practice-navigation-1"
 import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
-         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=classified-questions-20261217"
+         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=practice-navigation-1"
 
 const bankRoutes = "/api/problem-sets/2121133349609480192"
 const storagePrefix = "pta-pages:"
@@ -12,17 +12,26 @@ export const PRACTICE_TYPES = {
 const typeOrder = new Map(Object.keys(PRACTICE_TYPES).map((type, order) => [type, order]))
 const detailCache = new Map()
 function questionDetail(id) {
-  if (!detailCache.has(id)) {
-    // 点下一题是整页跳转，内存缓存会丢；预取结果存 sessionStorage 才能跨页命中
-    let stored = null
-    try { stored = JSON.parse(sessionStorage.getItem("pta-pages:detail:" + id)) } catch { stored = null }
-    detailCache.set(id, stored ? Promise.resolve(stored)
-      : getSharedQuestion(id).then(problem => {
-          try { sessionStorage.setItem("pta-pages:detail:" + id, JSON.stringify(problem)) } catch { /* 存不下就只用内存缓存 */ }
-          return problem
-        }).catch(error => { detailCache.delete(id); throw error }))
+  const key = bankConnection().userId + ":" + id
+  let entry = detailCache.get(key)
+  if (!entry || entry.expires <= Date.now()) {
+    entry = { expires: Infinity, promise: getSharedQuestion(id).then(problem => {
+      entry.expires = Date.now() + 300000
+      if (!problem && detailCache.get(key) === entry) detailCache.delete(key)
+      return problem
+    }).catch(error => {
+      if (detailCache.get(key) === entry) detailCache.delete(key)
+      throw error
+    }) }
   }
-  return detailCache.get(id)
+  detailCache.delete(key)
+  detailCache.set(key, entry)
+  if (detailCache.size > 16) detailCache.delete(detailCache.keys().next().value)
+  return entry.promise
+}
+
+export function prefetchSharedQuestion(id) {
+  if (canUseSite()) void questionDetail(id).catch(() => {})
 }
 
 function read(key, fallback) {
@@ -154,8 +163,6 @@ export async function api(method, url, body) {
     const hidden = read("questions", { added: [], deleted: [] }).deleted.includes(id)
     const problem = listed && !listed.shared ? listed : hidden ? null : await questionDetail(id)
     if (!problem || isProgrammingQuestion(problem)) throw Object.assign(new Error("题目不存在"), { status: 404 })
-    const at = all.findIndex(item => item.id === id)
-    for (const next of all.slice(at + 1, at + 4)) if (next.shared) questionDetail(next.id).catch(() => {})
     return { problemSetProblem: problem }
   }
   throw new Error("此操作在公开刷题版尚不可用")

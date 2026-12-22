@@ -1,13 +1,12 @@
-import { api, PRACTICE_TYPES } from "./pages-api.js?v=classified-questions-20261217"
-import { initCloudAccount, readAccountEntries,
+import { api, PRACTICE_TYPES, prefetchSharedQuestion } from "./pages-api.js?v=practice-navigation-1"
+import { initCloudAccount, readAccountEntries, canUseSite, recheckPracticeAccess,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
-         resetSubjectRecords, readReplayHistory } from "./cloud-account.js?v=replay-history-20261217"
-import { refreshSharedQuestions } from "./shared-bank.js?v=classified-questions-20261217"
+         resetSubjectRecords, readReplayHistory } from "./cloud-account.js?v=practice-navigation-1"
+import { cachedSharedQuestions, refreshSharedQuestions } from "./shared-bank.js?v=practice-navigation-1"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
 const requestedProblemId = practiceQuery.get("problemSetProblemId")
-const PSPPID = /^[0-9]{1,32}$/.test(requestedProblemId) ? requestedProblemId : ""
 const $ = id => document.getElementById(id)
 
 function toast(msg, ms = 2200) {
@@ -267,7 +266,7 @@ const percent = (n, total) => total ? Math.round(n / total * 100) : 0
 const progressBar = (done, total) =>
   `<progress class="practice-progress" value="${done}" max="${total || 1}" aria-label="练习进度"></progress>`
 
-function renderAnswerProgress(container, problems, index, answers = practiceAnswers) {
+function renderAnswerProgress(container, problems, index, reviewLink, answers = practiceAnswers) {
   if (!container || index < 0) return
   const completed = problems.filter(problem => hasPracticeAnswer(problem, answers)).length
   const menuWasOpen = !!container.querySelector("details[open]")
@@ -277,7 +276,7 @@ function renderAnswerProgress(container, problems, index, answers = practiceAnsw
       : hasPracticeAnswer(problem, answers) ? "completed" : "incomplete"
     const statusText = { completed: "已完成", incomplete: "未完成", wrong: "回答错误" }[status]
     const label = `第 ${offset + 1} 题 · ${statusText} · ${problem.label} ${problem.title}`
-    return `<a class="${status}" href="${practiceLink(problem)}" title="${escapeHtml(label)}"
+    return `<a class="${status}" data-review-id="${problem.id}" href="${reviewLink(problem)}" title="${escapeHtml(label)}"
       aria-label="${escapeHtml(label)}" ${index === offset ? 'aria-current="step"' : ""}>${offset + 1}</a>`
   }).join("")
   container.innerHTML = `<details class="answer-progress-menu" ${menuWasOpen ? "open" : ""}>
@@ -800,31 +799,51 @@ function openBankImport(shared) {
 $("btn-import-problems").onclick = () => openBankImport(false)
 $("btn-publish-problems").onclick = () => openBankImport(true)
 
-async function loadReviewProblem() {
+let reviewRequest = 0
+let reviewListeners
+
+function initReviewNavigation() {
+  const body = $("page-body")
+  body.addEventListener("click", event => {
+    const link = event.target.closest("a[data-review-id]")
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey ||
+        event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    if (link.getAttribute("aria-current") === "step") return
+    void loadReviewProblem(link.dataset.reviewId, { href: link.href })
+  })
+  window.addEventListener("popstate", () => {
+    const id = new URLSearchParams(location.search).get("problemSetProblemId")
+    void loadReviewProblem(id, { historyChanged: true })
+  })
+  window.setInterval(() => { void recheckPracticeAccess() }, 30000)
+  document.addEventListener("visibilitychange", () => { void recheckPracticeAccess() })
+  return loadReviewProblem(requestedProblemId)
+}
+
+async function loadReviewProblem(id, { href, historyChanged } = {}) {
+  const request = ++reviewRequest
   $("exam-app").classList.add("practice-quiz")
   $("page-status").textContent = "正在加载题目…"
   try {
-    if (!PSPPID) throw Object.assign(new Error("无效题目编号"), { status: 404 })
+    if (!/^[0-9]{1,32}$/.test(id)) throw Object.assign(new Error("无效题目编号"), { status: 404 })
+    const catalog = cachedSharedQuestions().length ? getPracticeProblems()
+      : refreshSharedQuestions().catch(() => {}).then(() => getPracticeProblems())
     const [{ problemSetProblem: problem }, allProblems] = await Promise.all([
-      api("GET", `/api/problem-sets/${PSID}/exam-problems/${PSPPID}`),
-      getPracticeProblems(),
+      api("GET", `/api/problem-sets/${PSID}/exam-problems/${id}`),
+      catalog,
     ])
+    if (request !== reviewRequest || !canUseSite()) return
+    reviewListeners?.abort()
+    reviewListeners = new AbortController()
+    const { signal } = reviewListeners
     const subject = subjectName(problem)
     if (subject !== activeSubject) {
       rememberSubject(subject)
       showCurrentSubject(subject)
       if ($("search-open").hidden) initSearch()
     }
-    const inSubject = allProblems.filter(item => subjectName(item) === subject)
-    const problems = practiceGroup(inSubject.some(item => item.id === problem.id)
-      ? inSubject : [...inSubject, problem], problem.id)
     const reviewLink = item => practiceLink(item, practiceScope, practiceKeyword, subject)
-    const index = problems.findIndex(p => p.id === problem.id)
-    const previous = problems[index - 1]
-    const next = problems[index + 1]
-    const nextControl = next ? `<a class="btn primary review-nav-next" href="${reviewLink(next)}">下一题 →</a>`
-      : isReplay ? '<a class="btn review-nav-next" href="/">结束重刷</a>'
-      : '<button class="btn review-nav-next" type="button" disabled>下一题 →</button>'
     const isMultiple = problem.type === "MULTIPLE_CHOICE"
     const isChoice = ["SINGLE_CHOICE", "TRUE_FALSE", "MULTIPLE_CHOICE"].includes(problem.type)
     const blanks = problem.blankAnswers || []
@@ -842,7 +861,7 @@ async function loadReviewProblem() {
     $("page-status").textContent = ""
     $("page-body").innerHTML = `<section id="review-answer-progress" class="answer-progress" aria-live="polite"></section>
     <section class="practice-card review-card">
-      <header class="practice-question-meta"><strong>第 ${index + 1} 题</strong>
+      <header class="practice-question-meta"><strong id="review-position"></strong>
         ${isReplay ? '<span class="practice-chip type">重刷</span>' : ""}
         <span class="practice-chip type">${escapeHtml(typeLabel)}</span>
         ${problem.score == null ? "" : `<span class="practice-score-pill">${escapeHtml(problem.score)} 分</span>`}
@@ -875,19 +894,41 @@ async function loadReviewProblem() {
         ${problem.explanation ? `<p>${escapeHtml(problem.explanation)}</p>` : ""}
       </details>` : ""}
     </section>
-    <nav class="practice-card review-nav" aria-label="答题操作">
-      <a class="btn review-nav-home" href="${escapeHtml(back[0])}">${back[1]}</a>
-      <div class="review-controls">
-        ${previous ? `<a class="btn review-nav-prev" href="${reviewLink(previous)}">← 上一题</a>` : '<button class="btn review-nav-prev" type="button" disabled>← 上一题</button>'}
-        ${canAnswer ? '<button class="btn primary review-mobile-submit" type="submit" form="review-answer">确认</button>' : ""}
-        ${nextControl}
-      </div>
-    </nav>`
+    <nav id="review-navigation" class="practice-card review-nav" aria-label="答题操作"></nav>`
 
     const progress = $("review-answer-progress")
     const replayAnswers = isReplay ? readReplayAnswers(subject) : undefined
-    const showProgress = () => renderAnswerProgress(progress, problems, index, replayAnswers)
-    showProgress()
+    let questionList, problems, index
+    const showProgress = () => renderAnswerProgress(progress, problems, index, reviewLink, replayAnswers)
+    function setNavigation(list) {
+      questionList = list
+      const inSubject = list.filter(item => subjectName(item) === subject)
+      if (!inSubject.some(item => item.id === id)) inSubject.push(problem)
+      problems = practiceGroup(inSubject, id)
+      index = problems.findIndex(item => item.id === id)
+      const previous = problems[index - 1]
+      const next = problems[index + 1]
+      const nextControl = next ? `<a class="btn primary review-nav-next" data-review-id="${next.id}" href="${reviewLink(next)}">下一题 →</a>`
+        : isReplay ? '<a class="btn review-nav-next" href="/">结束重刷</a>'
+        : '<button class="btn review-nav-next" type="button" disabled>下一题 →</button>'
+      $("review-position").textContent = `第 ${index + 1} 题`
+      $("review-navigation").innerHTML = `
+        <a class="btn review-nav-home" href="${escapeHtml(back[0])}">${back[1]}</a>
+        <div class="review-controls">
+          ${previous ? `<a class="btn review-nav-prev" data-review-id="${previous.id}" href="${reviewLink(previous)}">← 上一题</a>` : '<button class="btn review-nav-prev" type="button" disabled>← 上一题</button>'}
+          ${canAnswer ? '<button class="btn primary review-mobile-submit" type="submit" form="review-answer">确认</button>' : ""}
+          ${nextControl}
+        </div>`
+      showProgress()
+      if (next?.shared) prefetchSharedQuestion(next.id)
+    }
+    setNavigation(allProblems)
+    window.addEventListener("shared-bank-updated", async () => {
+      try {
+        const updated = await getPracticeProblems()
+        if (!signal.aborted) setNavigation(updated)
+      } catch {}
+    }, { signal })
     const favoriteButton = $("toggle-favorite")
     function updateFavoriteButton() {
       const saved = isFavorite(problem.id)
@@ -904,8 +945,12 @@ async function loadReviewProblem() {
     }
     window.addEventListener("practice-records-updated", ({ detail }) => {
       if (detail.includes("favorite:" + problem.id)) updateFavoriteButton()
-      if (!isReplay && detail.some(key => key.startsWith("answer:"))) showProgress()
-    })
+      const answersChanged = detail.some(key => key.startsWith("answer:"))
+      if ((practiceScope === "wrong" && answersChanged) ||
+          (practiceScope === "favorites" && detail.some(key => key.startsWith("favorite:")))) {
+        setNavigation(questionList)
+      } else if (!isReplay && answersChanged) showProgress()
+    }, { signal })
     if (canAnswer) {
       const form = $("review-answer")
       const explanation = $("page-body").querySelector(".question-explanation")
@@ -944,7 +989,7 @@ async function loadReviewProblem() {
       window.addEventListener("practice-records-updated", ({ detail }) => {
         const saved = practiceAnswers[problem.id]?.answer
         if (!isReplay && saved && !edited && practiceScope !== "wrong" && detail.includes("answer:" + problem.id)) markAnswer(saved)
-      })
+      }, { signal })
       form.onsubmit = event => {
         event.preventDefault()
         const values = new FormData(form).getAll("answer")
@@ -965,7 +1010,22 @@ async function loadReviewProblem() {
         if (matchMedia("(max-width: 640px)").matches) $("review-result").scrollIntoView({ block: "nearest" })
       }
     }
+    if (href) history.pushState(null, "", href)
+    if (href || historyChanged) {
+      const heading = $("page-title")
+      heading.tabIndex = -1
+      heading.focus({ preventScroll: true })
+      $("page-view").scrollTop = 0
+      window.scrollTo({ top: 0, behavior: "instant" })
+    }
   } catch (e) {
+    if (request !== reviewRequest) return
+    if (historyChanged) {
+      reviewListeners?.abort()
+      $("page-title").textContent = "练习"
+      document.title = "练习 · PTA 刷题"
+      $("page-body").replaceChildren()
+    }
     $("page-status").textContent = "读取题目失败：" + (e.status === 404 ? "题目已下架或不存在" : e.message)
   }
 }
@@ -1019,7 +1079,7 @@ if (!accessReady || page === "login") {
     } else if (page === "problems" && !canManageBank()) {
       location.replace("/")
     } else if (page === "review" || (!page && requestedProblemId)) {
-      void bootExamPage("练习", "nav-home", loadReviewProblem)
+      void bootExamPage("练习", "nav-home", initReviewNavigation)
     } else if (page === "problems") {
       $("btn-import-problems").hidden = false
       $("btn-publish-problems").hidden = false

@@ -14,6 +14,7 @@ const $ = id => document.getElementById(id)
 let client, account, cache, syncTimer, syncTask
 let downloadNeeded = false
 let profile
+let lastProfileCheck = 0
 const loginRoute = new URLSearchParams(location.search).get("page") === "login"
 function loginUrl() {
   return "/?" + new URLSearchParams({ page: "login", next: location.pathname + location.search })
@@ -68,11 +69,21 @@ const safeText = text => String(text ?? "").replace(/[&<>"']/g, char => ({
 })[char])
 
 async function loadProfile() {
+  lastProfileCheck = Date.now()
   const { data, error } = await client.from("account_profiles").select("role,enabled")
     .eq("user_id", account.id).single()
   if (error) throw error
   profile = data
   return profile
+}
+
+export async function recheckPracticeAccess() {
+  if (document.hidden || !canUseSite() || syncTask || Date.now() - lastProfileCheck < 60000) return
+  try {
+    if (!(await loadProfile()).enabled) location.replace(loginUrl())
+  } catch {
+    // A temporary network error can be retried at the next check.
+  }
 }
 
 function records(prefix) {
