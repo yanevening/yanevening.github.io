@@ -13,7 +13,14 @@ const typeOrder = new Map(Object.keys(PRACTICE_TYPES).map((type, order) => [type
 const detailCache = new Map()
 function questionDetail(id) {
   if (!detailCache.has(id)) {
-    detailCache.set(id, getSharedQuestion(id).catch(error => { detailCache.delete(id); throw error }))
+    // 点下一题是整页跳转，内存缓存会丢；预取结果存 sessionStorage 才能跨页命中
+    let stored = null
+    try { stored = JSON.parse(sessionStorage.getItem("pta-pages:detail:" + id)) } catch { stored = null }
+    detailCache.set(id, stored ? Promise.resolve(stored)
+      : getSharedQuestion(id).then(problem => {
+          try { sessionStorage.setItem("pta-pages:detail:" + id, JSON.stringify(problem)) } catch { /* 存不下就只用内存缓存 */ }
+          return problem
+        }).catch(error => { detailCache.delete(id); throw error }))
   }
   return detailCache.get(id)
 }

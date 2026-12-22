@@ -40,14 +40,26 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
 }
 
-function renderQuestionBlocks(blocks) {
+function inlineBlankInput(index, expectedLength) {
+  const size = Math.min(42, Math.max(10, (expectedLength || 12) + 2))
+  return `<input class="inline-blank" type="text" name="answer" size="${size}" ` +
+    `placeholder="空 ${index + 1}" aria-label="第 ${index + 1} 空" autocomplete="off" spellcheck="false" required>`
+}
+
+function renderInlineBlanks(text, blanks, state) {
+  return escapeHtml(text).replace(/【空\s*\d+】/g, () =>
+    inlineBlankInput(state.index, (blanks[state.index++] || "").length))
+}
+
+function renderQuestionBlocks(blocks, blanks = null) {
+  const state = { index: 0 }
   return blocks.map(block => {
-    if (block.kind === "code") return `<pre class="question-code">${escapeHtml(block.text)}</pre>`
+    if (block.kind === "code") return `<pre class="question-code">${blanks ? renderInlineBlanks(block.text, blanks, state) : escapeHtml(block.text)}</pre>`
     if (block.kind === "heading") return `<h3>${escapeHtml(block.text)}</h3>`
     if (block.kind === "image" && /^(?:\/assets\/questions\/[0-9a-f]{24}\.(?:png|jpg)|data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+)$/.test(block.src)) {
       return `<img class="question-image" src="${block.src}" alt="${escapeHtml(block.alt || "题面配图")}" loading="lazy" decoding="async">`
     }
-    return block.kind === "text" ? `<p class="question-text">${escapeHtml(block.text)}</p>` : ""
+    return block.kind === "text" ? `<p class="question-text">${blanks ? renderInlineBlanks(block.text, blanks, state) : escapeHtml(block.text)}</p>` : ""
   }).join("")
 }
 
@@ -818,6 +830,9 @@ async function loadReviewProblem() {
     const blanks = problem.blankAnswers || []
     const blankCount = blanks.length || (problem.type === "PROGRAM_FILL_IN" ? problem.blankCount || 0 : 0)
     const canAnswer = isChoice || blankCount > 0
+    const blankMarkerCount = ((problem.blocks?.map(b => b.text || "").join("\n")) || problem.content || "")
+      .match(/【空\s*\d+】/g)?.length || 0
+    const inlineFill = !isChoice && blankCount > 0 && blankMarkerCount === blankCount
     const typeLabel = PRACTICE_TYPES[problem.type] || problem.typeLabel || "题目"
     const back = practiceScope === "subject" ? [subjectUrl(subject), "返回学科题集"]
       : practiceScope === "favorites" ? ["/?page=favorites", "返回收藏"]
@@ -835,15 +850,17 @@ async function loadReviewProblem() {
         ${problem.chapter ? `<span class="practice-chapter-pill">${escapeHtml(subjectName(problem))} · ${escapeHtml(problem.chapter)}</span>` : ""}
         <button id="toggle-favorite" class="btn favorite-toggle" type="button" aria-pressed="false">收藏题目</button>
       </header>
-      ${problem.blocks?.length ? `<div class="review-stem">${renderQuestionBlocks(problem.blocks)}</div>`
+      ${canAnswer ? `<form id="review-answer">` : ""}
+      ${problem.blocks?.length ? `<div class="review-stem">${renderQuestionBlocks(problem.blocks, inlineFill ? blanks : null)}</div>`
+        : inlineFill ? `<div class="review-stem"><pre class="question-code">${renderInlineBlanks(problem.content, blanks, { index: 0 })}</pre></div>`
         : `<p class="review-stem">${escapeHtml(problem.content)}</p>`}
-      ${canAnswer ? `<form id="review-answer">
+      ${canAnswer ? `
         ${isChoice ? `<fieldset><legend class="visually-hidden">${isMultiple ? "可选择多项" : "请选择一项"}</legend>
           ${problem.options.map(({ value, text }) => `<label class="practice-option">
             <input type="${isMultiple ? "checkbox" : "radio"}" name="answer" value="${escapeHtml(value)}" ${isMultiple ? "" : "required"}>
             <b>${escapeHtml(value)}</b><span>${escapeHtml(text)}</span>
           </label>`).join("")}
-        </fieldset>` : `<div class="fill-practice-inputs">${Array.from({ length: blankCount }, (_, i) => `<label>
+        </fieldset>` : inlineFill ? "" : `<div class="fill-practice-inputs">${Array.from({ length: blankCount }, (_, i) => `<label>
           第 ${i + 1} 空 <input type="text" name="answer" autocomplete="off" spellcheck="false" required>
         </label>`).join("")}</div>`}
         <button class="btn primary review-inline-submit" type="submit">确认</button>
@@ -909,8 +926,8 @@ async function loadReviewProblem() {
           } else {
             input.value = values[i] || ""
             const blankMatches = !!outcome && normalizeBlank(expected[i]) === normalizeBlank(input.value)
-            label.classList.toggle("correct", blankMatches)
-            label.classList.toggle("wrong", !!outcome && !blankMatches)
+            ;(label || input).classList.toggle("correct", blankMatches)
+            ;(label || input).classList.toggle("wrong", !!outcome && !blankMatches)
           }
         })
         const result = $("review-result")
