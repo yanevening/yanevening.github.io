@@ -1468,6 +1468,16 @@ main {
 .question-code::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 4px; }
 .question-code::-webkit-scrollbar-track { background: transparent; }
 .review-stem, .mock-exam-question { min-width: 0; }
+.question-code {
+  background:
+    linear-gradient(to right, var(--surface-subtle) 30%, transparent),
+    linear-gradient(to right, transparent, var(--surface-subtle) 70%) 100% 0,
+    radial-gradient(farthest-side at 0 50%, rgba(90, 70, 180, .28), transparent),
+    radial-gradient(farthest-side at 100% 50%, rgba(90, 70, 180, .28), transparent) 100% 0;
+  background-repeat: no-repeat;
+  background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
 
 .review-card fieldset {
   display: grid;
