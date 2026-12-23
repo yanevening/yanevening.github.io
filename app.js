@@ -1010,12 +1010,12 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
         return outcome
       }
       const previousAnswer = (replayAnswers ?? practiceAnswers)[problem.id]?.answer
-      if (previousAnswer && practiceScope !== "wrong") markAnswer(previousAnswer)
+      if (previousAnswer && practiceScope !== "wrong" && practiceScope !== "favorites") markAnswer(previousAnswer)
       let edited = false
       form.addEventListener("input", () => { edited = true })
       window.addEventListener("practice-records-updated", ({ detail }) => {
         const saved = practiceAnswers[problem.id]?.answer
-        if (!isReplay && saved && !edited && practiceScope !== "wrong" && detail.includes("answer:" + problem.id)) markAnswer(saved)
+        if (!isReplay && saved && !edited && practiceScope !== "wrong" && practiceScope !== "favorites" && detail.includes("answer:" + problem.id)) markAnswer(saved)
       }, { signal })
       form.onsubmit = event => {
         event.preventDefault()
