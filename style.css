@@ -1456,8 +1456,18 @@ main {
   background: var(--surface-subtle);
   font: 13px/1.68 var(--font-mono);
   white-space: pre;
-  overflow: auto;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--primary) transparent;
 }
+.question-code::-webkit-scrollbar { height: 8px; }
+.question-code::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 4px; }
+.question-code::-webkit-scrollbar-track { background: transparent; }
+.review-stem, .mock-exam-question { min-width: 0; }
 
 .review-card fieldset {
   display: grid;
@@ -1603,8 +1613,8 @@ main {
 .inline-blank {
   display: inline-block;
   max-width: 100%;
-  height: 30px;
-  margin: 2px 3px;
+  height: 26px;
+  margin: 1px 3px;
   padding: 2px 8px;
   vertical-align: middle;
   background: var(--surface);
