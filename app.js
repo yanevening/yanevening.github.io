@@ -1099,7 +1099,7 @@ async function loadMockExam() {
     $("page-status").textContent = ""
     let number = 0
     $("page-body").innerHTML = `
-      <form id="mock-exam">
+      <form id="mock-exam" novalidate>
         <section class="practice-card mock-exam-head">
           <h1>前端技术 · 模拟试卷</h1>
           <p>单项选择题 30 题 · 多项选择题 20 题 · 判断题 20 题 · 程序填空题 3 题，共 ${total} 题。整卷答完统一交卷判分。</p>
