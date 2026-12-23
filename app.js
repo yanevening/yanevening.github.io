@@ -1191,6 +1191,13 @@ async function loadMockExam() {
             : `回答错误，参考答案为 ${expected.join("、")}。`
           const explanation = card.querySelector(".question-explanation")
           if (explanation) explanation.hidden = false
+          if (problem.type === "PROGRAM_FILL_IN") {
+            card.querySelectorAll("input").forEach((input, i) => {
+              const blankMatches = normalizeBlank(expected[i] || "") === normalizeBlank(input.value)
+              ;(input.closest("label") || input).classList.toggle("correct", blankMatches)
+              ;(input.closest("label") || input).classList.toggle("wrong", !blankMatches)
+            })
+          }
           card.querySelectorAll("input").forEach(input => { input.disabled = true })
           savePracticeAnswer(problem,
             problem.type === "SINGLE_CHOICE" || problem.type === "TRUE_FALSE" ? (values[0] || "") : values,
@@ -1206,7 +1213,7 @@ async function loadMockExam() {
       result.textContent = `交卷完成：答对 ${correctTotal} / ${total} 题（${Math.round(correctTotal / total * 100)}%），` +
         `${sectionScores.join("，")}。用时 ${Math.floor(usedSeconds / 60)} 分 ${usedSeconds % 60} 秒。错题已进入错题集。`
       form.querySelectorAll("button[type=submit]").forEach(button => { button.disabled = true })
-      window.scrollTo({ top: 0, behavior: "smooth" })
+      window.scrollTo({ top: 0, behavior: "auto" })
     }
   } catch (e) {
     $("page-status").textContent = "组卷失败：" + e.message
