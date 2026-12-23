@@ -55,6 +55,13 @@ export function refreshSharedQuestions() {
   return catalogRequest
 }
 
+export async function getSharedQuestions(ids) {
+  const { client } = bankConnection()
+  const { data, error } = await client.from(table).select("id,question").in("id", ids)
+  if (error) throw new Error("共享题目暂时无法加载", { cause: error })
+  return data.map(row => ({ ...row.question, id: row.id, shared: true }))
+}
+
 export async function getSharedQuestion(id) {
   const { client } = bankConnection()
   const { data, error } = await client.from(table).select("question").eq("id", id).maybeSingle()

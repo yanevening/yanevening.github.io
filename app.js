@@ -1,4 +1,4 @@
-import { api, PRACTICE_TYPES, prefetchSharedQuestion } from "./pages-api.js?v=practice-preload-5"
+import { api, PRACTICE_TYPES, prefetchSharedQuestion, getExamQuestions } from "./pages-api.js?v=mock-exam-1"
 import { initCloudAccount, readAccountEntries, canUseSite, recheckPracticeAccess,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
@@ -39,26 +39,26 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
 }
 
-function inlineBlankInput(index, expectedLength) {
+function inlineBlankInput(index, expectedLength, name = "answer") {
   const size = Math.min(42, Math.max(10, (expectedLength || 12) + 2))
-  return `<input class="inline-blank" type="text" name="answer" size="${size}" ` +
+  return `<input class="inline-blank" type="text" name="${name}" size="${size}" ` +
     `placeholder="空 ${index + 1}" aria-label="第 ${index + 1} 空" autocomplete="off" spellcheck="false" required>`
 }
 
-function renderInlineBlanks(text, blanks, state) {
+function renderInlineBlanks(text, blanks, state, name = "answer") {
   return escapeHtml(text).replace(/【空\s*\d+】|_{2,}\s*\d+\s*_{2,}/g, () =>
-    inlineBlankInput(state.index, (blanks[state.index++] || "").length))
+    inlineBlankInput(state.index, (blanks[state.index++] || "").length, name))
 }
 
-function renderQuestionBlocks(blocks, blanks = null) {
+function renderQuestionBlocks(blocks, blanks = null, name = "answer") {
   const state = { index: 0 }
   return blocks.map(block => {
-    if (block.kind === "code") return `<pre class="question-code">${blanks ? renderInlineBlanks(block.text, blanks, state) : escapeHtml(block.text)}</pre>`
+    if (block.kind === "code") return `<pre class="question-code">${blanks ? renderInlineBlanks(block.text, blanks, state, name) : escapeHtml(block.text)}</pre>`
     if (block.kind === "heading") return `<h3>${escapeHtml(block.text)}</h3>`
     if (block.kind === "image" && /^(?:\/assets\/questions\/[0-9a-f]{24}\.(?:png|jpg)|data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+)$/.test(block.src)) {
       return `<img class="question-image" src="${block.src}" alt="${escapeHtml(block.alt || "题面配图")}" loading="lazy" decoding="async">`
     }
-    return block.kind === "text" ? `<p class="question-text">${blanks ? renderInlineBlanks(block.text, blanks, state) : escapeHtml(block.text)}</p>` : ""
+    return block.kind === "text" ? `<p class="question-text">${blanks ? renderInlineBlanks(block.text, blanks, state, name) : escapeHtml(block.text)}</p>` : ""
   }).join("")
 }
 
@@ -430,6 +430,7 @@ async function loadPracticeHome() {
             <p>共 ${problems.length} 道题，已作答 ${all.done} 道</p>
             <div class="practice-featured-actions">
               <a class="practice-featured-btn" href="${practiceLink(nextTodo, "")}">${all.done ? "继续练习" : "立即开始"} →</a>
+              ${activeSubject === "前端技术" ? '<a class="practice-featured-btn" href="/?page=mock-exam">模拟试卷 →</a>' : ""}
             </div>
             <div class="practice-reset-actions">
               <button class="btn" type="button" data-reset-url="${escapeHtml(practiceLink(problems[0], "replay"))}">
@@ -1056,6 +1057,162 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
   }
 }
 
+const MOCK_EXAM_PLAN = [
+  ["SINGLE_CHOICE", "单项选择题", 30],
+  ["MULTIPLE_CHOICE", "多项选择题", 20],
+  ["TRUE_FALSE", "判断题", 20],
+  ["PROGRAM_FILL_IN", "程序填空题", 3],
+]
+const shuffle = items => {
+  const copy = [...items]
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[copy[i], copy[j]] = [copy[j], copy[i]]
+  }
+  return copy
+}
+const examAnswerValid = problem => problem.type === "PROGRAM_FILL_IN"
+  ? (problem.blankAnswers || []).length > 0
+  : (problem.answerKeys || []).length > 0
+
+async function loadMockExam() {
+  $("page-status").textContent = "正在组卷…"
+  try {
+    const catalog = (await getPracticeProblems()).filter(p => subjectName(p) === "前端技术")
+    const sections = []
+    for (const [type, title, count] of MOCK_EXAM_PLAN) {
+      const pool = shuffle(catalog.filter(p => p.type === type))
+      const picked = []
+      let cursor = 0
+      while (picked.length < count && cursor < pool.length) {
+        const batch = pool.slice(cursor, cursor + (count - picked.length) + 5)
+        cursor += batch.length
+        const details = await getExamQuestions(batch.map(p => p.id))
+        for (const detail of details) {
+          if (picked.length < count && examAnswerValid(detail)) picked.push(detail)
+        }
+      }
+      if (picked.length < count) throw new Error(`${title}题库不足：需要 ${count} 道，只抽到 ${picked.length} 道`)
+      sections.push({ type, title, problems: picked })
+    }
+    const total = sections.reduce((sum, s) => sum + s.problems.length, 0)
+    $("page-status").textContent = ""
+    let number = 0
+    $("page-body").innerHTML = `
+      <form id="mock-exam">
+        <section class="practice-card mock-exam-head">
+          <h1>前端技术 · 模拟试卷</h1>
+          <p>单项选择题 30 题 · 多项选择题 20 题 · 判断题 20 题 · 程序填空题 3 题，共 ${total} 题。整卷答完统一交卷判分。</p>
+          <div class="mock-exam-bar">
+            <span id="mock-exam-progress">已答 0 / ${total}</span>
+            <span id="mock-exam-timer">00:00</span>
+            <button class="btn primary" type="submit">交卷</button>
+          </div>
+          <p id="mock-exam-result" class="practice-feedback" role="status" hidden></p>
+        </section>
+        ${sections.map(section => `
+          <h2 class="practice-section-title">${section.title}（${section.problems.length} 题）</h2>
+          ${section.problems.map(problem => {
+            number++
+            const blanks = problem.blankAnswers || []
+            const markerCount = ((problem.blocks?.map(b => b.text || "").join("\n")) || problem.content || "")
+              .match(/【空\s*\d+】|_{2,}\s*\d+\s*_{2,}/g)?.length || 0
+            const inlineFill = problem.type === "PROGRAM_FILL_IN" && markerCount === blanks.length
+            const name = "q-" + problem.id
+            return `<section class="practice-card mock-exam-question" data-exam-id="${problem.id}">
+              <header class="practice-question-meta"><strong>第 ${number} 题</strong>
+                <span class="practice-chip type">${escapeHtml(PRACTICE_TYPES[problem.type] || section.title)}</span>
+                <span class="practice-label-pill">${escapeHtml(problem.label)}</span>
+                ${problem.chapter ? `<span class="practice-chapter-pill">${escapeHtml(problem.chapter)}</span>` : ""}
+              </header>
+              ${problem.blocks?.length ? `<div class="review-stem">${renderQuestionBlocks(problem.blocks, inlineFill ? blanks : null, name)}</div>`
+                : inlineFill ? `<div class="review-stem"><pre class="question-code">${renderInlineBlanks(problem.content, blanks, { index: 0 }, name)}</pre></div>`
+                : `<p class="review-stem">${escapeHtml(problem.content)}</p>`}
+              ${problem.type === "PROGRAM_FILL_IN"
+                ? (inlineFill ? "" : `<div class="fill-practice-inputs">${blanks.map((_, i) => `<label>第 ${i + 1} 空 <input type="text" name="${name}" autocomplete="off" spellcheck="false"></label>`).join("")}</div>`)
+                : `<fieldset><legend class="visually-hidden">${problem.type === "MULTIPLE_CHOICE" ? "可选择多项" : "请选择一项"}</legend>
+                    ${problem.options.map(({ value, text }) => `<label class="practice-option">
+                      <input type="${problem.type === "MULTIPLE_CHOICE" ? "checkbox" : "radio"}" name="${name}" value="${escapeHtml(value)}">
+                      <b>${escapeHtml(value)}</b><span>${escapeHtml(text)}</span></label>`).join("")}
+                  </fieldset>`}
+              <p class="mock-exam-verdict" hidden></p>
+              ${problem.explanation ? `<details class="question-explanation" hidden><summary>参考答案与解析</summary><p>${escapeHtml(problem.explanation)}</p></details>` : ""}
+            </section>`
+          }).join("")}`).join("")}
+        <section class="practice-card mock-exam-foot">
+          <button class="btn primary" type="submit">交卷</button>
+          <a class="btn" href="/?page=mock-exam">重新组卷</a>
+          <a class="btn" href="/">返回首页</a>
+        </section>
+      </form>`
+    const form = $("mock-exam")
+    const startedAt = Date.now()
+    const timer = setInterval(() => {
+      const seconds = Math.floor((Date.now() - startedAt) / 1000)
+      const el = $("mock-exam-timer")
+      if (!el) return clearInterval(timer)
+      el.textContent = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
+    }, 1000)
+    const allProblems = sections.flatMap(s => s.problems)
+    const answeredCount = () => allProblems.filter(problem => {
+      const values = new FormData(form).getAll("q-" + problem.id).map(String)
+      return problem.type === "PROGRAM_FILL_IN"
+        ? values.length === (problem.blankAnswers || []).length && values.every(v => v.trim())
+        : values.length > 0
+    }).length
+    form.addEventListener("input", () => {
+      $("mock-exam-progress").textContent = `已答 ${answeredCount()} / ${total}`
+    })
+    form.onsubmit = event => {
+      event.preventDefault()
+      const answered = answeredCount()
+      if (answered < total && !confirm(`还有 ${total - answered} 题未作答，确定交卷吗？`)) return
+      clearInterval(timer)
+      const data = new FormData(form)
+      const normalizeBlank = value => String(value).replace(/\s+/g, "")
+      let correctTotal = 0
+      const sectionScores = []
+      for (const section of sections) {
+        let correct = 0
+        for (const problem of section.problems) {
+          const values = data.getAll("q-" + problem.id).map(String)
+          const expected = problem.type === "PROGRAM_FILL_IN" ? problem.blankAnswers : problem.answerKeys
+          const match = problem.type === "PROGRAM_FILL_IN"
+            ? expected.every((value, i) => normalizeBlank(value) === normalizeBlank(values[i] || ""))
+            : values.length === expected.length && values.every(value => expected.includes(value))
+          if (match) correct++
+          const card = form.querySelector(`[data-exam-id="${problem.id}"]`)
+          card.classList.toggle("is-correct", match)
+          card.classList.toggle("is-wrong", !match)
+          const verdict = card.querySelector(".mock-exam-verdict")
+          verdict.hidden = false
+          verdict.className = `mock-exam-verdict ${match ? "correct" : "wrong"}`
+          verdict.textContent = match ? "回答正确"
+            : `回答错误，参考答案为 ${expected.join("、")}。`
+          const explanation = card.querySelector(".question-explanation")
+          if (explanation) explanation.hidden = false
+          card.querySelectorAll("input").forEach(input => { input.disabled = true })
+          savePracticeAnswer(problem,
+            problem.type === "SINGLE_CHOICE" || problem.type === "TRUE_FALSE" ? (values[0] || "") : values,
+            match ? "correct" : "wrong")
+        }
+        correctTotal += correct
+        sectionScores.push(`${section.title} ${correct}/${section.problems.length}`)
+      }
+      const usedSeconds = Math.floor((Date.now() - startedAt) / 1000)
+      const result = $("mock-exam-result")
+      result.hidden = false
+      result.className = `practice-feedback ${correctTotal === total ? "correct" : ""}`
+      result.textContent = `交卷完成：答对 ${correctTotal} / ${total} 题（${Math.round(correctTotal / total * 100)}%），` +
+        `${sectionScores.join("，")}。用时 ${Math.floor(usedSeconds / 60)} 分 ${usedSeconds % 60} 秒。错题已进入错题集。`
+      form.querySelectorAll("button[type=submit]").forEach(button => { button.disabled = true })
+      window.scrollTo({ top: 0, behavior: "smooth" })
+    }
+  } catch (e) {
+    $("page-status").textContent = "组卷失败：" + e.message
+  }
+}
+
 async function bootExamPage(title, navId, load) {
   $("page-view").hidden = false
   $(navId).classList.add("active")
@@ -1119,6 +1276,8 @@ if (!accessReady || page === "login") {
       void bootExamPage("收藏题目", "nav-favorites", loadFavorites)
     } else if (page === "subject") {
       void bootExamPage(requestedSubject || activeSubject, "nav-home", loadSubject)
+    } else if (page === "mock-exam") {
+      void bootExamPage("模拟试卷", "nav-home", loadMockExam)
     } else if (page === "rankings") {
       location.replace("/")
     } else {

@@ -1,5 +1,5 @@
 import { bankConnection, canUseSite, canManageBank } from "./cloud-account.js?v=practice-navigation-1"
-import { cachedSharedQuestions, getSharedQuestion, normalizeSharedQuestion,
+import { cachedSharedQuestions, getSharedQuestion, getSharedQuestions, normalizeSharedQuestion,
          publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=practice-navigation-1"
 
 const bankRoutes = "/api/problem-sets/2121133349609480192"
@@ -168,4 +168,22 @@ export async function api(method, url, body) {
     return { problemSetProblem: problem }
   }
   throw new Error("此操作在公开刷题版尚不可用")
+}
+
+export async function getExamQuestions(ids) {
+  const found = new Map()
+  const missing = []
+  for (const id of ids) {
+    let stored = null
+    try { stored = JSON.parse(sessionStorage.getItem("pta-pages:detail:" + id)) } catch { stored = null }
+    if (stored) found.set(id, stored)
+    else missing.push(id)
+  }
+  if (missing.length) {
+    for (const problem of await getSharedQuestions(missing)) {
+      found.set(problem.id, problem)
+      try { sessionStorage.setItem("pta-pages:detail:" + problem.id, JSON.stringify(problem)) } catch {}
+    }
+  }
+  return ids.map(id => found.get(id)).filter(Boolean)
 }

@@ -2198,3 +2198,18 @@ main {
   border-radius: 3px;
   background: linear-gradient(180deg, var(--primary), var(--primary-2));
 }
+
+.mock-exam-head h1 { margin: 0 0 8px; }
+.mock-exam-bar {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  position: sticky; top: 0; padding: 10px 0; background: var(--surface); z-index: 5;
+}
+.mock-exam-bar #mock-exam-timer { font-family: var(--font-mono); font-weight: 700; }
+.mock-exam-bar .btn { margin-left: auto; }
+.mock-exam-question { margin-bottom: 14px; }
+.mock-exam-question.is-correct { border-color: var(--pass-bright); }
+.mock-exam-question.is-wrong { border-color: var(--danger-bright); }
+.mock-exam-verdict { margin: 12px 0 0; font-weight: 650; }
+.mock-exam-verdict.correct { color: var(--pass); }
+.mock-exam-verdict.wrong { color: var(--danger); }
+.mock-exam-foot { display: flex; flex-wrap: wrap; gap: 10px; }
