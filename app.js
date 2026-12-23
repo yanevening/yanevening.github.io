@@ -3,7 +3,7 @@ import { initCloudAccount, readAccountEntries, canUseSite, recheckPracticeAccess
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
          resetSubjectRecords, readReplayHistory } from "./cloud-account.js?v=practice-navigation-1"
-import { cachedSharedQuestions, refreshSharedQuestions } from "./shared-bank.js?v=practice-navigation-1"
+import { cachedSharedQuestions, refreshSharedQuestions } from "./shared-bank.js?v=mock-exam-1"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
 const requestedProblemId = practiceQuery.get("problemSetProblemId")

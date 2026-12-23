@@ -1,6 +1,6 @@
 import { bankConnection, canUseSite, canManageBank } from "./cloud-account.js?v=practice-navigation-1"
 import { cachedSharedQuestions, getSharedQuestion, getSharedQuestions, normalizeSharedQuestion,
-         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=practice-navigation-1"
+         publishSharedQuestions, isProgrammingQuestion } from "./shared-bank.js?v=mock-exam-1"
 
 const bankRoutes = "/api/problem-sets/2121133349609480192"
 const storagePrefix = "pta-pages:"
