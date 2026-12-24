@@ -1140,7 +1140,6 @@ async function loadMockExam() {
       <form id="mock-exam" class="mock-exam-layout" novalidate>
         <header class="practice-card mock-exam-head">
           <h2>前端技术</h2>
-          <p>共 ${total} 道题，交卷后统一判分。</p>
           <ul class="mock-exam-types">
             ${sections.map(({ title, picked }) => `<li>${title} <strong>${picked.length}</strong></li>`).join("")}
           </ul>
