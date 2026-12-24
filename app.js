@@ -1,4 +1,5 @@
-import { api, PRACTICE_TYPES, prefetchSharedQuestion, getExamQuestions } from "./pages-api.js?v=mock-exam-1"
+import { api, PRACTICE_TYPES, prefetchSharedQuestion, drawFrontendMockExam,
+         getExamQuestions, getExamQuestionBlocks } from "./pages-api.js?v=mock-exam-fast-1"
 import { initCloudAccount, readAccountEntries, canUseSite, recheckPracticeAccess,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
@@ -52,9 +53,12 @@ function renderInlineBlanks(text, blanks, state, name = "answer") {
 
 function renderQuestionBlocks(blocks, blanks = null, name = "answer") {
   const state = { index: 0 }
-  return blocks.map(block => {
+  return blocks.map((block, index) => {
     if (block.kind === "code") return `<pre class="question-code">${blanks ? renderInlineBlanks(block.text, blanks, state, name) : escapeHtml(block.text)}</pre>`
     if (block.kind === "heading") return `<h3>${escapeHtml(block.text)}</h3>`
+    if (block.kind === "image" && block.deferred) {
+      return `<div data-exam-image="${index}"><button type="button" class="btn">加载题图</button></div>`
+    }
     if (block.kind === "image" && /^(?:\/assets\/questions\/[0-9a-f]{24}\.(?:png|jpg)|data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+)$/.test(block.src)) {
       return `<img class="question-image" src="${block.src}" alt="${escapeHtml(block.alt || "题面配图")}" loading="lazy" decoding="async">`
     }
@@ -156,7 +160,12 @@ function initSearch() {
 
   async function loadQuestions() {
     loadError = false
-    try { questions = (await getPracticeProblems()).filter(problem => subjectName(problem) === activeSubject) }
+    try {
+      if (practiceQuery.get("page") === "mock-exam" && !cachedSharedQuestions().length) {
+        await refreshSharedQuestions()
+      }
+      questions = (await getPracticeProblems()).filter(problem => subjectName(problem) === activeSubject)
+    }
     catch { loadError = true }
     if (dialog.open) render()
   }
@@ -1075,6 +1084,74 @@ const examAnswerValid = problem => problem.type === "PROGRAM_FILL_IN"
   ? (problem.blankAnswers || []).length > 0
   : (problem.answerKeys || []).length > 0
 
+async function drawExamSections() {
+  const drawn = await drawFrontendMockExam()
+  if (drawn) return MOCK_EXAM_PLAN.map(([type]) => drawn.filter(problem => problem.type === type))
+
+  // Older databases can still assemble a paper through the shared catalog.
+  try {
+    await refreshSharedQuestions()
+  } catch (error) {
+    if (!cachedSharedQuestions().some(problem => problem.subject === "前端技术")) throw error
+  }
+  const catalog = (await getPracticeProblems()).filter(problem => subjectName(problem) === "前端技术")
+  return Promise.all(MOCK_EXAM_PLAN.map(async ([type, , count]) => {
+    const pool = shuffle(catalog.filter(problem => problem.type === type))
+    const picked = []
+    let cursor = 0
+    while (picked.length < count && cursor < pool.length) {
+      const batch = pool.slice(cursor, cursor + (count - picked.length) + 5)
+      cursor += batch.length
+      const details = await getExamQuestions(batch.map(problem => problem.id))
+      picked.push(...details.filter(examAnswerValid).slice(0, count - picked.length))
+    }
+    return picked
+  }))
+}
+
+function loadExamImages(form) {
+  const cards = [...form.querySelectorAll("[data-exam-id]")].filter(card => card.querySelector("[data-exam-image]"))
+  if (!cards.length) return
+  const observer = typeof IntersectionObserver === "function"
+    ? new IntersectionObserver(items => {
+      for (const { isIntersecting, target } of items) {
+        if (!isIntersecting) continue
+        observer.unobserve(target)
+        target.querySelector("[data-exam-image] button")?.click()
+      }
+    }, { root: $("page-view"), rootMargin: "240px" }) : null
+  for (const card of cards) {
+    const slots = [...card.querySelectorAll("[data-exam-image]")]
+    const load = async () => {
+      observer?.unobserve(card)
+      const buttons = slots.map(slot => slot.querySelector("button")).filter(Boolean)
+      if (!buttons.length || buttons.some(button => button.disabled)) return
+      for (const button of buttons) {
+        button.disabled = true
+        button.textContent = "正在加载题图…"
+      }
+      try {
+        const blocks = await getExamQuestionBlocks(card.dataset.examId)
+        for (const slot of slots) {
+          if (!slot.querySelector("button")) continue
+          const image = blocks[Number(slot.dataset.examImage)]
+          if (image?.kind !== "image" || image.deferred) throw new Error("题图不可用")
+          const markup = renderQuestionBlocks([image])
+          if (!markup) throw new Error("题图不可用")
+          slot.innerHTML = markup
+        }
+      } catch {
+        for (const button of buttons) {
+          button.disabled = false
+          button.textContent = "重试加载题图"
+        }
+      }
+    }
+    for (const slot of slots) slot.querySelector("button").onclick = load
+    observer?.observe(card)
+  }
+}
+
 function renderMockExamQuestion(problem, number) {
   const blanks = problem.blankAnswers || []
   const markerCount = (problem.blocks?.map(block => block.text || "").join("\n") || problem.content || "")
@@ -1109,31 +1186,14 @@ async function loadMockExam() {
   status.textContent = "正在加载题库并组卷…"
   body.replaceChildren()
   try {
-    try {
-      await refreshSharedQuestions()
-    } catch (error) {
-      if (!cachedSharedQuestions().some(problem => problem.subject === "前端技术")) throw error
-    }
-    const catalog = (await getPracticeProblems()).filter(problem => subjectName(problem) === "前端技术")
-    const sections = []
+    const drawn = await drawExamSections()
+    if (!canUseSite()) return
     let number = 0
-    for (const [type, title, count] of MOCK_EXAM_PLAN) {
-      const pool = shuffle(catalog.filter(problem => problem.type === type))
-      const picked = []
-      let cursor = 0
-      while (picked.length < count && cursor < pool.length) {
-        const batch = pool.slice(cursor, cursor + (count - picked.length) + 5)
-        cursor += batch.length
-        const details = await getExamQuestions(batch.map(problem => problem.id))
-        for (const problem of details) {
-          if (picked.length < count && examAnswerValid(problem)) {
-            picked.push({ problem, number: ++number })
-          }
-        }
-      }
-      if (picked.length < count) throw new Error(`${title}题库需要 ${count} 道可判分题，目前有 ${picked.length} 道`)
-      sections.push({ title, picked })
-    }
+    const sections = MOCK_EXAM_PLAN.map(([, title, count], i) => {
+      const problems = drawn[i]
+      if (problems.length < count) throw new Error(`${title}题库需要 ${count} 道可判分题，目前有 ${problems.length} 道`)
+      return { title, picked: problems.map(problem => ({ problem, number: ++number })) }
+    })
     const total = number
     status.textContent = ""
     body.innerHTML = `
@@ -1181,6 +1241,7 @@ async function loadMockExam() {
         </div>
       </form>`
     const form = $("mock-exam")
+    loadExamImages(form)
     const entries = new Map(sections.flatMap(section => section.picked.map(({ problem, number }) => {
       const card = $("exam-question-" + problem.id)
       return [problem.id, {
@@ -1389,7 +1450,7 @@ if (!accessReady || page === "login") {
         showCurrentSubject("前端技术")
         if ($("search-open").hidden) initSearch()
       }
-      void bootExamPage("模拟试卷", "nav-home", loadMockExam)
+      void bootExamPage("模拟试卷", "nav-home", loadMockExam).finally(() => { void refreshPracticeRecords() })
     } else if (page === "rankings") {
       location.replace("/")
     } else {
@@ -1397,8 +1458,10 @@ if (!accessReady || page === "login") {
       void bootExamPage("PTA 刷题", "nav-home", loadPracticeHome)
     }
   }
-  const refreshBank = () => { void refreshSharedQuestions().catch(() => {}) }
-  void refreshPracticeRecords()
-  refreshBank()
-  window.addEventListener("online", refreshBank)
+  if (page !== "mock-exam") {
+    const refreshBank = () => { void refreshSharedQuestions().catch(() => {}) }
+    void refreshPracticeRecords()
+    refreshBank()
+    window.addEventListener("online", refreshBank)
+  }
 }

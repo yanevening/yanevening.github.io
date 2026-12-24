@@ -187,3 +187,16 @@ export async function getExamQuestions(ids) {
   }
   return ids.map(id => found.get(id)).filter(Boolean)
 }
+
+export async function drawFrontendMockExam() {
+  const { client } = bankConnection()
+  const { deleted = [] } = read("questions", {})
+  const { data, error } = await client.rpc("draw_frontend_mock_exam", { excluded_ids: deleted })
+  if (error?.code === "PGRST202") return null
+  if (error) throw new Error("模拟试卷暂时无法加载", { cause: error })
+  return data.map(({ question }) => question)
+}
+
+export async function getExamQuestionBlocks(id) {
+  return (await getSharedQuestion(id))?.blocks || []
+}
