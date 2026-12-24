@@ -2219,17 +2219,146 @@ main {
   background: linear-gradient(180deg, var(--primary), var(--primary-2));
 }
 
-.mock-exam-head h1 { margin: 0 0 8px; }
-.mock-exam-bar {
-  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
-  position: sticky; top: 0; padding: 10px 0; background: var(--surface); z-index: 5;
+.mock-exam-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px;
+  grid-template-rows: auto 1fr;
+  grid-template-areas: "header sidebar" "main sidebar";
+  gap: 20px;
+  align-items: start;
 }
-.mock-exam-bar #mock-exam-timer { font-family: var(--font-mono); font-weight: 700; }
-.mock-exam-bar .btn { margin-left: auto; }
-.mock-exam-question { margin-bottom: 14px; }
-.mock-exam-question.is-correct { border-color: var(--pass-bright); }
-.mock-exam-question.is-wrong { border-color: var(--danger-bright); }
-.mock-exam-verdict { margin: 12px 0 0; font-weight: 650; }
-.mock-exam-verdict.correct { color: var(--pass); }
-.mock-exam-verdict.wrong { color: var(--danger); }
-.mock-exam-foot { display: flex; flex-wrap: wrap; gap: 10px; }
+.mock-exam-head {
+  grid-area: header;
+  padding: clamp(18px, 3vw, 28px);
+  background: linear-gradient(155deg, var(--primary-weak), var(--surface) 65%);
+  border-color: var(--primary-border);
+}
+.mock-exam-head h2 { margin: 0; font-size: clamp(22px, 3vw, 30px); }
+.mock-exam-head p { margin: 5px 0 14px; color: var(--text-light); }
+.mock-exam-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mock-exam-types li {
+  display: flex;
+  gap: 8px;
+  padding: 4px 9px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-light);
+  font-size: 13px;
+}
+.mock-exam-types strong { color: var(--text); }
+.mock-exam-sidebar {
+  grid-area: sidebar;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100dvh - 42px);
+  overflow: auto;
+  padding: 14px;
+}
+.mock-exam-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  align-items: center;
+}
+.mock-exam-progress { font-weight: 650; }
+.mock-exam-progress progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin-top: 5px;
+  accent-color: var(--primary);
+}
+.mock-exam-clock { display: grid; justify-items: end; line-height: 1.35; }
+.mock-exam-clock span { color: var(--text-light); font-size: 12px; }
+.mock-exam-clock time { font: 700 14px var(--font-mono); }
+.mock-exam-bar .btn { grid-column: 1 / -1; }
+.mock-exam-map {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.mock-exam-map summary { cursor: pointer; font-weight: 650; }
+.mock-exam-legend { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.mock-exam-legend span {
+  padding: 1px 5px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font-size: 11px;
+}
+.mock-exam-map-group h3 { margin: 9px 0 5px; color: var(--text-light); font-size: 12px; }
+.mock-exam-map-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.mock-exam-map-grid button {
+  min-height: 29px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--text);
+  font: 650 12px var(--font-mono);
+  cursor: pointer;
+}
+.mock-exam-map-grid button:hover { border-color: var(--primary); }
+.mock-exam-map [data-state="complete"] { background: var(--primary-weak); color: var(--primary-active); }
+.mock-exam-map [data-state="partial"] { background: var(--warn-bg); color: var(--warn); }
+.mock-exam-map [data-state="correct"] { background: var(--pass-bg); color: var(--pass); border-color: var(--pass-border); }
+.mock-exam-map [data-state="wrong"] { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
+.mock-exam-main { grid-area: main; min-width: 0; }
+.mock-exam-section > h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 8px 0 10px;
+  font-size: 18px;
+}
+.mock-exam-section > h2 span { font-size: 13px; font-weight: 500; color: var(--text-light); }
+.mock-exam-question { margin-bottom: 12px; padding: clamp(14px, 3vw, 22px); scroll-margin-top: 12px; }
+.mock-exam-question h3 { margin: 0; font-size: 15px; }
+.mock-exam-question fieldset {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mock-exam-question[data-state="correct"] { border-color: var(--pass-border); }
+.mock-exam-question[data-state="wrong"] { border-color: var(--danger-border); }
+.mock-exam-verdict { margin: 12px 0 0; color: var(--text-light); font-weight: 650; }
+[data-state="correct"] > .mock-exam-verdict { color: var(--pass); }
+[data-state="wrong"] > .mock-exam-verdict { color: var(--danger); }
+.mock-exam-blank-empty { outline: 1px dashed var(--warn); outline-offset: 1px; }
+.mock-exam-result {
+  margin-top: 18px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius);
+}
+.mock-exam-result h3 { margin: 0; font-size: 16px; }
+.mock-exam-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.mock-exam-score > strong { color: var(--primary-active); font-size: 32px; line-height: 1.3; }
+.mock-exam-score strong span { color: var(--text-light); font-size: 16px; }
+.mock-exam-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px; }
+
+@media (max-width: 1079px) {
+  .mock-exam-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas: "header" "sidebar" "main";
+    gap: 12px;
+  }
+  .mock-exam-sidebar { position: static; max-height: none; }
+  .mock-exam-bar { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .mock-exam-bar .btn { grid-column: auto; }
+  .mock-exam-map-grid { grid-template-columns: repeat(auto-fit, minmax(34px, 1fr)); }
+  .mock-exam-map-grid button { min-height: 36px; }
+}
