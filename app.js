@@ -536,20 +536,22 @@ async function loadReplayHistory() {
 
 async function loadRecords() {
   try {
-    const catalog = new Map((await getPracticeProblems().catch(() => [])).map(problem => [problem.id, problem]))
-    const rows = Object.entries(answerEntries)
-      .filter(([, entry]) => entry.payload?.answer != null || entry.payload?.sampleRun)
-      .sort(([, a], [, b]) => (Date.parse(b.edited_at) || 0) - (Date.parse(a.edited_at) || 0))
-    $("page-status").textContent = rows.length ? "" : "暂无刷题记录，答完题后会显示在这里。"
-    $("page-body").innerHTML = `<div class="exam-table-wrap"><table class="exam-table records-table" aria-label="刷题记录">
-      <thead><tr><th scope="col">题目</th><th scope="col">结果</th><th scope="col">更新时间（北京时间）</th></tr></thead>
-      <tbody>${rows.map(([id, entry]) => {
-        const payload = entry.payload
-        return `<tr><td>${questionCell(id, catalog.get(id), payload)}</td>
-          <td>${recordResult(payload)}</td><td>${recordTime(entry.edited_at)}</td></tr>`
-      }).join("")}</tbody></table></div>`
+    const rows = Object.values(readAccountEntries("exam"))
+      .filter(entry => entry.payload?.total)
+      .sort((a, b) => (Date.parse(b.edited_at) || 0) - (Date.parse(a.edited_at) || 0))
+    $("page-status").textContent = rows.length ? `共 ${rows.length} 次考试` : "暂无考试记录，完成一次模拟试卷后会显示在这里。"
+    $("page-body").innerHTML = rows.length ? `<div class="exam-table-wrap"><table class="exam-table records-table" aria-label="考试记录">
+      <thead><tr><th scope="col">考试时间（北京时间）</th><th scope="col">科目</th><th scope="col">成绩</th><th scope="col">各题型</th><th scope="col">用时</th></tr></thead>
+      <tbody>${rows.map(entry => {
+        const r = entry.payload
+        const mins = Math.floor((r.usedSeconds || 0) / 60), secs = (r.usedSeconds || 0) % 60
+        return `<tr><td>${recordTime(entry.edited_at)}</td><td>${escapeHtml(r.subject || "前端技术")}</td>
+          <td><strong>${r.correct} / ${r.total}</strong>（${r.percent}%）<br>答错 ${r.wrong} · 未作答 ${r.unanswered}</td>
+          <td>${(r.sections || []).map(sec => `${escapeHtml(sec.title)} ${sec.correct}/${sec.total}`).join("<br>")}</td>
+          <td>${mins} 分 ${secs} 秒</td></tr>`
+      }).join("")}</tbody></table></div>` : ""
   } catch (error) {
-    $("page-status").textContent = "读取刷题记录失败：" + error.message
+    $("page-status").textContent = "读取考试记录失败：" + error.message
   }
 }
 
@@ -1353,6 +1355,13 @@ async function loadMockExam() {
         return { title, correct, total: picked.length }
       })
       const unanswered = total - correctTotal - wrongTotal
+      try {
+        saveAccountRecord("exam", String(Date.now()), {
+          subject: "前端技术", correct: correctTotal, wrong: wrongTotal, unanswered, total,
+          percent: percent(correctTotal, total), sections: sectionScores,
+          usedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+        })
+      } catch { toast("考试记录未保存，浏览器存储不可用") }
       const result = $("mock-exam-result")
       result.innerHTML = `
         <h3 id="mock-exam-result-title">交卷完成</h3>
@@ -1438,8 +1447,7 @@ if (!accessReady || page === "login") {
       $("btn-publish-problems").hidden = false
       void bootExamPage("题库管理", "nav-problems", loadProblems)
     } else if (page === "records") {
-      $("records-history-link").hidden = false
-      void bootExamPage("刷题记录", "nav-records", loadRecords)
+      void bootExamPage("考试记录", "nav-records", loadRecords)
     } else if (page === "replay-history") {
       void bootExamPage(`${activeSubject} · 重刷历史`, "nav-records", loadReplayHistory)
     } else if (page === "favorites") {
