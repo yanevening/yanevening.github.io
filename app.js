@@ -540,16 +540,17 @@ async function loadRecords() {
       .filter(entry => entry.payload?.total)
       .sort((a, b) => (Date.parse(b.edited_at) || 0) - (Date.parse(a.edited_at) || 0))
     $("page-status").textContent = rows.length ? `共 ${rows.length} 次考试` : "暂无考试记录，完成一次模拟试卷后会显示在这里。"
-    $("page-body").innerHTML = rows.length ? `<div class="exam-table-wrap"><table class="exam-table records-table" aria-label="考试记录">
-      <thead><tr><th scope="col">考试时间（北京时间）</th><th scope="col">科目</th><th scope="col">成绩</th><th scope="col">各题型</th><th scope="col">用时</th></tr></thead>
-      <tbody>${rows.map(entry => {
+    $("page-body").innerHTML = rows.length ? `<ul class="exam-record-list">${rows.map(entry => {
         const r = entry.payload
         const mins = Math.floor((r.usedSeconds || 0) / 60), secs = (r.usedSeconds || 0) % 60
-        return `<tr><td>${recordTime(entry.edited_at)}</td><td>${escapeHtml(r.subject || "前端技术")}</td>
-          <td><strong>${r.correct} / ${r.total}</strong>（${r.percent}%）<br>答错 ${r.wrong} · 未作答 ${r.unanswered}</td>
-          <td>${(r.sections || []).map(sec => `${escapeHtml(sec.title)} ${sec.correct}/${sec.total}`).join("<br>")}</td>
-          <td>${mins} 分 ${secs} 秒</td></tr>`
-      }).join("")}</tbody></table></div>` : ""
+        return `<li class="practice-card exam-record-card">
+          <div class="exam-record-head"><strong>${escapeHtml(r.subject || "前端技术")} · 模拟试卷</strong>
+            <span class="exam-record-score">${r.correct} / ${r.total}（${r.percent}%）</span></div>
+          <p class="exam-record-meta">${recordTime(entry.edited_at)} · 用时 ${mins} 分 ${secs} 秒 · 答错 ${r.wrong} · 未作答 ${r.unanswered}</p>
+          <p class="exam-record-sections">${(r.sections || []).map(sec =>
+            `<span>${escapeHtml(sec.title)} ${sec.correct}/${sec.total}</span>`).join("")}</p>
+        </li>`
+      }).join("")}</ul>` : ""
   } catch (error) {
     $("page-status").textContent = "读取考试记录失败：" + error.message
   }

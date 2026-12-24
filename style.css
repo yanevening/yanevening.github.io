@@ -2437,3 +2437,11 @@ main {
   .mock-exam-map-grid { grid-template-columns: repeat(auto-fit, minmax(34px, 1fr)); }
   .mock-exam-map-grid button { min-height: 36px; }
 }
+
+.exam-record-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.exam-record-card { padding: 14px 16px; }
+.exam-record-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.exam-record-score { font-weight: 700; color: var(--primary); white-space: nowrap; }
+.exam-record-meta { margin: 6px 0 0; color: var(--muted, #666); font-size: 14px; }
+.exam-record-sections { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.exam-record-sections span { padding: 2px 10px; border-radius: 999px; background: var(--surface-subtle); font-size: 13px; white-space: nowrap; }
