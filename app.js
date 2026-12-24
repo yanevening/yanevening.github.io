@@ -556,9 +556,11 @@ async function loadRecords() {
 async function loadFavorites() {
   try {
     const catalog = new Map((await getPracticeProblems().catch(() => [])).map(problem => [problem.id, problem]))
-    const rows = Object.entries(favoriteEntries).filter(([id]) => isFavorite(id))
+    const rows = Object.entries(favoriteEntries).filter(([id, entry]) => isFavorite(id) &&
+        subjectName(catalog.get(id) || entry.payload || {}) === activeSubject)
       .sort(([, a], [, b]) => (Date.parse(b.edited_at) || 0) - (Date.parse(a.edited_at) || 0))
-    $("page-status").textContent = rows.length ? `已收藏 ${rows.length} 道题` : "暂无收藏，可在答题页收藏题目。"
+    $("page-status").textContent = rows.length ? `${activeSubject}已收藏 ${rows.length} 道题`
+      : `${activeSubject}暂无收藏，可在答题页收藏题目。`
     $("page-body").innerHTML = `<ul class="favorite-list">${rows.map(([id, { payload }]) =>
       `<li class="practice-card"><span>${questionCell(id, catalog.get(id), payload, "favorites")}</span>
         <button class="btn" type="button" data-remove-favorite="${escapeHtml(id)}">取消收藏</button></li>`
