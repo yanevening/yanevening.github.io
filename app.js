@@ -1083,10 +1083,10 @@ function renderMockExamQuestion(problem, number) {
   const inlineFill = isFill && markerCount === blanks.length
   const name = "q-" + problem.id
   return `<section class="practice-card mock-exam-question" id="exam-question-${problem.id}" data-exam-id="${problem.id}">
-    <header class="practice-question-meta">
+    <header class="mock-exam-question-top">
       <h3 tabindex="-1">第 ${number} 题</h3>
-      <span class="practice-chip type">${escapeHtml(PRACTICE_TYPES[problem.type])}</span>
-      ${problem.chapter ? `<span class="practice-chapter-pill">${escapeHtml(problem.chapter)}</span>` : ""}
+      ${problem.chapter ? `<span class="mock-exam-question-chapter">${escapeHtml(problem.chapter)}</span>` : ""}
+      <span class="mock-exam-question-state" hidden></span>
     </header>
     ${problem.blocks?.length ? `<div class="review-stem">${renderQuestionBlocks(problem.blocks, inlineFill ? blanks : null, name)}</div>`
       : inlineFill ? `<div class="review-stem"><pre class="question-code">${renderInlineBlanks(problem.content, blanks, { index: 0 }, name)}</pre></div>`
@@ -1094,11 +1094,11 @@ function renderMockExamQuestion(problem, number) {
     ${isFill
       ? (inlineFill ? "" : `<div class="fill-practice-inputs">${blanks.map((_, i) => `<label>第 ${i + 1} 空 <input type="text" name="${name}" autocomplete="off" spellcheck="false"></label>`).join("")}</div>`)
       : `<fieldset><legend class="visually-hidden">${problem.type === "MULTIPLE_CHOICE" ? "可选择多项" : "请选择一项"}</legend>
-        ${problem.options.map(({ value, text }) => `<label class="practice-option">
+        ${problem.options.map(({ value, text }) => `<label class="mock-exam-option">
           <input type="${problem.type === "MULTIPLE_CHOICE" ? "checkbox" : "radio"}" name="${name}" value="${escapeHtml(value)}">
           <b>${escapeHtml(value)}</b><span>${escapeHtml(text)}</span></label>`).join("")}
         </fieldset>`}
-    <p class="mock-exam-verdict" hidden></p>
+    <p class="mock-exam-reference" hidden></p>
     ${problem.explanation ? `<details class="question-explanation" hidden><summary>参考答案与解析</summary><p>${escapeHtml(problem.explanation)}</p></details>` : ""}
   </section>`
 }
@@ -1256,10 +1256,14 @@ async function loadMockExam() {
           if (outcome === "wrong") wrongTotal++
           card.dataset.state = outcome
           markQuestion(entry, outcome)
-          const verdict = card.querySelector(".mock-exam-verdict")
-          verdict.hidden = false
-          verdict.textContent = outcome === "correct" ? "回答正确"
-            : `${outcome === "empty" ? "未作答" : "回答错误"} · 参考答案 ${expected.join("、")}`
+          const badge = card.querySelector(".mock-exam-question-state")
+          badge.textContent = stateLabels[outcome]
+          badge.hidden = false
+          if (outcome !== "correct") {
+            const reference = card.querySelector(".mock-exam-reference")
+            reference.textContent = `参考答案　${expected.join("、")}`
+            reference.hidden = false
+          }
           const explanation = card.querySelector(".question-explanation")
           if (explanation) explanation.hidden = false
           inputs.forEach((input, index) => {
