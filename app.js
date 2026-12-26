@@ -74,21 +74,30 @@ let activeSubject = ""
 const chapterName = problem => problem.chapter || "未分类"
 const subjectName = problem => problem.subject || "Java"
 const subjectUrl = subject => "/?" + new URLSearchParams({ page: "subject", subject })
+const subjectAnnouncements = new Map([
+  ["Java", "本题集仅提供选择，判断，填空。编程题请自行前往PTA练习"],
+  ["前端技术", "老师整理的期末复习题集已同步至刷题站，本科目题集答案以老师的复习题为正确答案"],
+])
 
 function updateSubjectAnnouncement(subject) {
+  const message = subjectAnnouncements.get(subject)
+  const currentPage = practiceQuery.get("page")
+  const visible = Boolean(message) && (!currentPage || currentPage === "subject" || currentPage === "review")
   let announcement = $("subject-announcement")
+  if (!visible) {
+    if (announcement) announcement.hidden = true
+    return
+  }
   if (!announcement) {
     announcement = document.createElement("div")
     announcement.id = "subject-announcement"
     announcement.setAttribute("role", "note")
     announcement.style.cssText = "background:#fff3cd;color:#664d03;padding:10px 16px;margin-bottom:16px;border:1px solid #ffecb5;border-radius:8px;font-size:14px;line-height:1.5"
-    announcement.textContent = "公告：老师整理的期末复习题集已同步至刷题站，本科目题集答案以老师的复习题为正确答案"
     const pageBody = $("page-body")
     pageBody.parentNode.insertBefore(announcement, pageBody)
   }
-  const currentPage = practiceQuery.get("page")
-  const onSubjectPage = !currentPage || currentPage === "subject" || currentPage === "review"
-  announcement.style.display = subject === "前端技术" && onSubjectPage ? "" : "none"
+  announcement.textContent = "公告：" + message
+  announcement.hidden = false
 }
 
 function showCurrentSubject(subject) {
