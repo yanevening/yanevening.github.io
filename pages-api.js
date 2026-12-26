@@ -188,10 +188,11 @@ export async function getExamQuestions(ids) {
   return ids.map(id => found.get(id)).filter(Boolean)
 }
 
-export async function drawFrontendMockExam() {
+export async function drawPracticeMockExam(subject) {
   const { client } = bankConnection()
   const { deleted = [] } = read("questions", {})
-  const { data, error } = await client.rpc("draw_frontend_mock_exam", { excluded_ids: deleted })
+  const excluded_ids = Array.isArray(deleted) ? deleted.filter(id => typeof id === "string") : []
+  const { data, error } = await client.rpc("draw_practice_mock_exam", { exam_subject: subject, excluded_ids })
   if (error?.code === "PGRST202") return null
   if (error) throw new Error("模拟试卷暂时无法加载", { cause: error })
   return data.map(({ question }) => question)

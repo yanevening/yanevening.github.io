@@ -1,5 +1,5 @@
-import { api, PRACTICE_TYPES, prefetchSharedQuestion, drawFrontendMockExam,
-         getExamQuestions, getExamQuestionBlocks } from "./pages-api.js?v=mock-exam-fast-1"
+import { api, PRACTICE_TYPES, prefetchSharedQuestion, drawPracticeMockExam,
+         getExamQuestions, getExamQuestionBlocks } from "./pages-api.js?v=java-mock-exam-1"
 import { initCloudAccount, readAccountEntries, canUseSite, recheckPracticeAccess,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
@@ -439,7 +439,7 @@ async function loadPracticeHome() {
             <p>共 ${problems.length} 道题，已作答 ${all.done} 道</p>
             <div class="practice-featured-actions">
               <a class="practice-featured-btn" href="${practiceLink(nextTodo, "")}">${all.done ? "继续练习" : "立即开始"} →</a>
-              ${activeSubject === "前端技术" ? '<a class="practice-featured-btn" href="/?page=mock-exam">模拟试卷 →</a>' : ""}
+              ${Object.hasOwn(MOCK_EXAM_PLANS, activeSubject) ? `<a class="practice-featured-btn" href="${mockExamUrl(activeSubject)}">模拟试卷 →</a>` : ""}
             </div>
             <div class="practice-reset-actions">
               <button class="btn" type="button" data-reset-url="${escapeHtml(practiceLink(problems[0], "replay"))}">
@@ -1071,12 +1071,20 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
   }
 }
 
-const MOCK_EXAM_PLAN = [
-  ["SINGLE_CHOICE", "单项选择题", 30],
-  ["MULTIPLE_CHOICE", "多项选择题", 20],
-  ["TRUE_FALSE", "判断题", 20],
-  ["PROGRAM_FILL_IN", "程序填空题", 3],
-]
+const MOCK_EXAM_PLANS = {
+  Java: [
+    ["TRUE_FALSE", "判断题", 20],
+    ["SINGLE_CHOICE", "单项选择题", 20],
+    ["PROGRAM_FILL_IN", "程序填空题", 2],
+  ],
+  "前端技术": [
+    ["SINGLE_CHOICE", "单项选择题", 30],
+    ["MULTIPLE_CHOICE", "多项选择题", 20],
+    ["TRUE_FALSE", "判断题", 20],
+    ["PROGRAM_FILL_IN", "程序填空题", 3],
+  ],
+}
+const mockExamUrl = subject => "/?" + new URLSearchParams({ page: "mock-exam", subject })
 const shuffle = items => {
   const copy = [...items]
   for (let i = copy.length - 1; i > 0; i--) {
@@ -1089,18 +1097,18 @@ const examAnswerValid = problem => problem.type === "PROGRAM_FILL_IN"
   ? (problem.blankAnswers || []).length > 0
   : (problem.answerKeys || []).length > 0
 
-async function drawExamSections() {
-  const drawn = await drawFrontendMockExam()
-  if (drawn) return MOCK_EXAM_PLAN.map(([type]) => drawn.filter(problem => problem.type === type))
+async function drawExamSections(subject, plan) {
+  const drawn = await drawPracticeMockExam(subject)
+  if (drawn) return plan.map(([type]) => drawn.filter(problem => problem.subject === subject && problem.type === type))
 
   // Older databases can still assemble a paper through the shared catalog.
   try {
     await refreshSharedQuestions()
   } catch (error) {
-    if (!cachedSharedQuestions().some(problem => problem.subject === "前端技术")) throw error
+    if (!cachedSharedQuestions().some(problem => problem.subject === subject)) throw error
   }
-  const catalog = (await getPracticeProblems()).filter(problem => subjectName(problem) === "前端技术")
-  return Promise.all(MOCK_EXAM_PLAN.map(async ([type, , count]) => {
+  const catalog = (await getPracticeProblems()).filter(problem => subjectName(problem) === subject)
+  return Promise.all(plan.map(async ([type, , count]) => {
     const pool = shuffle(catalog.filter(problem => problem.type === type))
     const picked = []
     let cursor = 0
@@ -1185,16 +1193,17 @@ function renderMockExamQuestion(problem, number) {
   </section>`
 }
 
-async function loadMockExam() {
+async function loadMockExam(subject) {
   const body = $("page-body")
   const status = $("page-status")
   status.textContent = "正在加载题库并组卷…"
   body.replaceChildren()
   try {
-    const drawn = await drawExamSections()
+    const plan = MOCK_EXAM_PLANS[subject]
+    const drawn = await drawExamSections(subject, plan)
     if (!canUseSite()) return
     let number = 0
-    const sections = MOCK_EXAM_PLAN.map(([, title, count], i) => {
+    const sections = plan.map(([, title, count], i) => {
       const problems = drawn[i]
       if (problems.length < count) throw new Error(`${title}题库需要 ${count} 道可判分题，目前有 ${problems.length} 道`)
       return { title, picked: problems.map(problem => ({ problem, number: ++number })) }
@@ -1204,7 +1213,7 @@ async function loadMockExam() {
     body.innerHTML = `
       <form id="mock-exam" class="mock-exam-layout" novalidate>
         <header class="practice-card mock-exam-head">
-          <h2>前端技术</h2>
+          <h2>${escapeHtml(subject)}</h2>
           <ul class="mock-exam-types">
             ${sections.map(({ title, picked }) => `<li>${title} <strong>${picked.length}</strong></li>`).join("")}
           </ul>
@@ -1240,7 +1249,7 @@ async function loadMockExam() {
           </section>`).join("")}
           <footer class="practice-card mock-exam-foot">
             <button class="btn primary" type="submit">交卷</button>
-            <a class="btn" href="/?page=mock-exam">重新组卷</a>
+            <a class="btn" href="${mockExamUrl(subject)}">重新组卷</a>
             <a class="btn" href="/">返回首页</a>
           </footer>
         </div>
@@ -1358,7 +1367,7 @@ async function loadMockExam() {
       const unanswered = total - correctTotal - wrongTotal
       try {
         saveAccountRecord("exam", String(Date.now()), {
-          subject: "前端技术", correct: correctTotal, wrong: wrongTotal, unanswered, total,
+          subject, correct: correctTotal, wrong: wrongTotal, unanswered, total,
           percent: percent(correctTotal, total), sections: sectionScores,
           usedSeconds: Math.floor((Date.now() - startedAt) / 1000),
         })
@@ -1387,7 +1396,7 @@ async function loadMockExam() {
     retry.type = "button"
     retry.className = "btn"
     retry.textContent = "重试组卷"
-    retry.onclick = () => { void loadMockExam() }
+    retry.onclick = () => { void loadMockExam(subject) }
     body.replaceChildren(retry)
   }
 }
@@ -1456,12 +1465,18 @@ if (!accessReady || page === "login") {
     } else if (page === "subject") {
       void bootExamPage(requestedSubject || activeSubject, "nav-home", loadSubject)
     } else if (page === "mock-exam") {
-      if (activeSubject !== "前端技术") {
-        rememberSubject("前端技术")
-        showCurrentSubject("前端技术")
-        if ($("search-open").hidden) initSearch()
+      const subject = requestedSubject || "前端技术"
+      if (Object.hasOwn(MOCK_EXAM_PLANS, subject)) {
+        if (activeSubject !== subject) {
+          rememberSubject(subject)
+          showCurrentSubject(subject)
+          if ($("search-open").hidden) initSearch()
+        }
+        void bootExamPage("模拟试卷", "nav-home", () => loadMockExam(subject))
+          .finally(() => { void refreshPracticeRecords() })
+      } else {
+        location.replace("/?page=subjects")
       }
-      void bootExamPage("模拟试卷", "nav-home", loadMockExam).finally(() => { void refreshPracticeRecords() })
     } else if (page === "rankings") {
       location.replace("/")
     } else {
