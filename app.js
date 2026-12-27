@@ -546,9 +546,9 @@ async function loadReplayHistory() {
 async function loadRecords() {
   try {
     const rows = Object.values(readAccountEntries("exam"))
-      .filter(entry => entry.payload?.total)
+      .filter(entry => entry.payload?.total && (entry.payload.subject || "前端技术") === activeSubject)
       .sort((a, b) => (Date.parse(b.edited_at) || 0) - (Date.parse(a.edited_at) || 0))
-    $("page-status").textContent = rows.length ? `共 ${rows.length} 次考试` : "暂无考试记录，完成一次模拟试卷后会显示在这里。"
+    $("page-status").textContent = rows.length ? `${activeSubject}共 ${rows.length} 次考试` : `${activeSubject}暂无考试记录，完成一次模拟试卷后会显示在这里。`
     $("page-body").innerHTML = rows.length ? `<ul class="exam-record-list">${rows.map(entry => {
         const r = entry.payload
         const mins = Math.floor((r.usedSeconds || 0) / 60), secs = (r.usedSeconds || 0) % 60
