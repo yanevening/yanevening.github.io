@@ -2355,8 +2355,8 @@ main {
 .mock-exam-question[data-state="correct"] .mock-exam-question-state { background: var(--pass-bg); color: var(--pass); }
 .mock-exam-question[data-state="wrong"] .mock-exam-question-state { background: var(--danger-bg); color: var(--danger); }
 .mock-exam-question[data-state="review"] .mock-exam-question-state { background: var(--warn-bg); color: var(--warn); }
-.mock-exam-written { display: grid; gap: 6px; color: var(--text-light); }
-.mock-exam-written textarea {
+.written-answer { display: grid; gap: 6px; color: var(--text-light); }
+.written-answer textarea {
   width: 100%;
   min-height: 112px;
   resize: vertical;

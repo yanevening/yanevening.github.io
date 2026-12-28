@@ -249,7 +249,11 @@ function savePracticeAnswer(problem, answer, outcome) {
   try {
     answerEntries[problem.id] = saveAccountRecord("answer", problem.id, payload)
     practiceAnswers[problem.id] = payload
-  } catch { toast("作答记录未保存，浏览器存储不可用") }
+    return true
+  } catch {
+    toast("作答记录未保存，浏览器存储不可用")
+    return false
+  }
 }
 const isFavorite = id => favoriteEntries[id]?.payload?.saved === true
 
@@ -911,9 +915,11 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
     const reviewLink = item => practiceLink(item, practiceScope, practiceKeyword, subject)
     const isMultiple = problem.type === "MULTIPLE_CHOICE"
     const isChoice = ["SINGLE_CHOICE", "TRUE_FALSE", "MULTIPLE_CHOICE"].includes(problem.type)
+    const isSubjective = problem.type === "COMPREHENSIVE"
+    const submitLabel = isSubjective ? "保存作答" : "确认"
     const blanks = problem.blankAnswers || []
     const blankCount = blanks.length || (problem.type === "PROGRAM_FILL_IN" ? problem.blankCount || 0 : 0)
-    const canAnswer = isChoice || blankCount > 0
+    const canAnswer = isSubjective || isChoice || blankCount > 0
     const blankMarkerCount = ((problem.blocks?.map(b => b.text || "").join("\n")) || problem.content || "")
       .match(/【空\s*\d+】|_{2,}\s*\d+\s*_{2,}/g)?.length || 0
     const inlineFill = !isChoice && blankCount > 0 && blankMarkerCount === blankCount
@@ -944,15 +950,17 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
             <input type="${isMultiple ? "checkbox" : "radio"}" name="answer" value="${escapeHtml(value)}" ${isMultiple ? "" : "required"}>
             <b>${escapeHtml(value)}</b><span>${escapeHtml(text)}</span>
           </label>`).join("")}
-        </fieldset>` : inlineFill ? "" : `<div class="fill-practice-inputs">${Array.from({ length: blankCount }, (_, i) => `<label>
+        </fieldset>` : isSubjective ? `<label class="written-answer">我的作答
+          <textarea name="answer" rows="6" placeholder="填写答案或分析过程" required></textarea>
+        </label>` : inlineFill ? "" : `<div class="fill-practice-inputs">${Array.from({ length: blankCount }, (_, i) => `<label>
           第 ${i + 1} 空 <input type="text" name="answer" autocomplete="off" spellcheck="false" required>
         </label>`).join("")}</div>`}
-        <button class="btn primary review-inline-submit" type="submit">确认</button>
+        <button class="btn primary review-inline-submit" type="submit">${submitLabel}</button>
         <p id="review-result" class="practice-feedback" role="status" hidden></p>
       </form>` : `
         ${problem.options?.length ? `<ul>${problem.options.map(({ value, text }) =>
           `<li>${escapeHtml(value)}. ${escapeHtml(text)}</li>`).join("")}</ul>` : ""}
-        ${problem.type === "COMPREHENSIVE" ? "" : '<p class="review-note">此题可查看导出的题面与选项。</p>'}`}
+        <p class="review-note">此题可查看导出的题面与选项。</p>`}
       ${renderAnswerDetails(problem)}
     </section>
     <nav id="review-navigation" class="practice-card review-nav" aria-label="答题操作"></nav>`
@@ -978,7 +986,7 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
         <a class="btn review-nav-home" href="${escapeHtml(back[0])}">${back[1]}</a>
         <div class="review-controls">
           ${previous ? `<a class="btn review-nav-prev" data-review-id="${previous.id}" href="${reviewLink(previous)}">← 上一题</a>` : '<button class="btn review-nav-prev" type="button" disabled>← 上一题</button>'}
-          ${canAnswer ? '<button class="btn primary review-mobile-submit" type="submit" form="review-answer">确认</button>' : ""}
+          ${canAnswer ? `<button class="btn primary review-mobile-submit" type="submit" form="review-answer">${submitLabel}</button>` : ""}
           ${nextControl}
         </div>`
       showProgress()
@@ -1021,10 +1029,18 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
     explanation?.addEventListener("toggle", openExplanationBlocks, { signal })
     if (canAnswer) {
       const form = $("review-answer")
-      const expected = isChoice ? problem.answerKeys || (problem.correctAnswer ? [problem.correctAnswer] : []) : blanks
+      const expected = isSubjective ? [] : isChoice ? problem.answerKeys || (problem.correctAnswer ? [problem.correctAnswer] : []) : blanks
+      const written = isSubjective ? form.elements.namedItem("answer") : null
       const inputs = [...form.querySelectorAll("input")]
       const markAnswer = answer => {
         const values = Array.isArray(answer) ? answer : [answer]
+        const result = $("review-result")
+        result.hidden = false
+        if (written) {
+          written.value = values[0]
+          result.textContent = explanation ? "已保存作答，可对照参考答案与解析。" : "已保存作答。"
+          return ""
+        }
         const normalizeBlank = value => value.replace(/\s+/g, "")
         const match = isChoice ? values.length === expected.length && values.every(value => expected.includes(value))
           : expected.every((value, i) => normalizeBlank(value) === normalizeBlank(values[i] || ""))
@@ -1042,20 +1058,22 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
             ;(label || input).classList.toggle("wrong", !!outcome && !blankMatches)
           }
         })
-        const result = $("review-result")
-        result.hidden = false
         result.className = `practice-feedback ${outcome}`
         result.textContent = !expected.length ? (problem.referenceAnswer ? "请查看参考答案与解析。" : "原导出没有提供参考答案。")
           : outcome === "correct" ? "回答正确" : `回答错误，参考答案为 ${expected.join("、")}。`
         return outcome
       }
+      const restoreAnswer = isSubjective || (practiceScope !== "wrong" && practiceScope !== "favorites")
       const previousAnswer = (replayAnswers ?? practiceAnswers)[problem.id]?.answer
-      if (previousAnswer && practiceScope !== "wrong" && practiceScope !== "favorites") markAnswer(previousAnswer)
+      if (previousAnswer && restoreAnswer) markAnswer(previousAnswer)
       let edited = false
-      form.addEventListener("input", () => { edited = true })
+      form.addEventListener("input", () => {
+        edited = true
+        if (written) $("review-result").hidden = true
+      })
       window.addEventListener("practice-records-updated", ({ detail }) => {
         const saved = practiceAnswers[problem.id]?.answer
-        if (!isReplay && saved && !edited && practiceScope !== "wrong" && practiceScope !== "favorites" && detail.includes("answer:" + problem.id)) markAnswer(saved)
+        if (!isReplay && saved && !edited && restoreAnswer && detail.includes("answer:" + problem.id)) markAnswer(saved)
       }, { signal })
       form.onsubmit = event => {
         event.preventDefault()
@@ -1064,10 +1082,16 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
           toast("请至少选择一项")
           return
         }
-        const answer = isChoice && !isMultiple ? values[0] : values
+        const answer = written ? written.value : isChoice && !isMultiple ? values[0] : values
+        if (written && !answer.trim()) {
+          toast("请输入作答内容")
+          written.focus()
+          return
+        }
+        if (written && !savePracticeAnswer(problem, answer, "")) return
         const outcome = markAnswer(answer)
         if (explanation) explanation.open = true
-        savePracticeAnswer(problem, answer, outcome)
+        if (!written) savePracticeAnswer(problem, answer, outcome)
         if (replayAnswers) {
           replayAnswers[problem.id] = { answer, outcome }
           try { sessionStorage.setItem(replayKey(subject), JSON.stringify(replayAnswers)) }
@@ -1228,7 +1252,7 @@ function renderMockExamQuestion(problem, number, points) {
     ${stemBlocks?.length ? `<div class="review-stem">${renderQuestionBlocks(stemBlocks, inlineFill ? blanks : null, name)}</div>`
       : inlineFill ? `<div class="review-stem"><pre class="question-code">${renderInlineBlanks(problem.content, blanks, { index: 0 }, name)}</pre></div>`
       : `<p class="review-stem">${escapeHtml(stemText(problem.content))}</p>`}
-    ${isSubjective ? `<label class="mock-exam-written">作答<textarea name="${name}" rows="5" placeholder="填写答案或分析过程"></textarea></label>` : isFill
+    ${isSubjective ? `<label class="written-answer">作答<textarea name="${name}" rows="5" placeholder="填写答案或分析过程"></textarea></label>` : isFill
       ? (inlineFill ? "" : `<div class="fill-practice-inputs">${blanks.map((_, i) => `<label>第 ${i + 1} 空 <input type="text" name="${name}" autocomplete="off" spellcheck="false"></label>`).join("")}</div>`)
       : `<fieldset><legend class="visually-hidden">${problem.type === "MULTIPLE_CHOICE" ? "可选择多项" : "请选择一项"}</legend>
         ${problem.options.map(({ value, text }) => `<label class="mock-exam-option">
