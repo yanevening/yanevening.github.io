@@ -2315,6 +2315,8 @@ main {
 .mock-exam-map [data-state="partial"] { background: var(--warn-bg); color: var(--warn); }
 .mock-exam-map [data-state="correct"] { background: var(--pass-bg); color: var(--pass); border-color: var(--pass-border); }
 .mock-exam-map [data-state="wrong"] { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
+.mock-exam-map [data-state="review"] { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
+.mock-exam-map [data-state="reviewed"] { background: var(--primary-weak); color: var(--primary-active); border-color: var(--primary-border); }
 .mock-exam-main { grid-area: main; min-width: 0; }
 .mock-exam-section > h2 {
   display: flex;
@@ -2352,6 +2354,22 @@ main {
 }
 .mock-exam-question[data-state="correct"] .mock-exam-question-state { background: var(--pass-bg); color: var(--pass); }
 .mock-exam-question[data-state="wrong"] .mock-exam-question-state { background: var(--danger-bg); color: var(--danger); }
+.mock-exam-question[data-state="review"] .mock-exam-question-state { background: var(--warn-bg); color: var(--warn); }
+.mock-exam-written { display: grid; gap: 6px; color: var(--text-light); }
+.mock-exam-written textarea {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+}
+.mock-exam-self-score { margin: 14px 0 0; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+.mock-exam-self-score label { display: grid; grid-template-columns: minmax(0, 1fr) 58px auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.mock-exam-self-score input { width: 100%; min-height: 36px; border: 1px solid var(--border-strong); border-radius: 5px; padding: 4px 6px; }
 .mock-exam-question .review-stem { margin-bottom: 16px; line-height: 1.75; }
 .mock-exam-question fieldset {
   display: grid;

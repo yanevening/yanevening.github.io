@@ -1,10 +1,10 @@
 import { api, PRACTICE_TYPES, prefetchSharedQuestion, drawPracticeMockExam,
-         getExamQuestions, getExamQuestionBlocks } from "./pages-api.js?v=java-mock-exam-1"
+         getExamQuestions, getExamQuestionBlocks } from "./pages-api.js?v=mysql-exam-1"
 import { initCloudAccount, readAccountEntries, canUseSite, recheckPracticeAccess,
          saveAccountRecord, refreshPracticeRecords,
          canManageBank, rememberedSubject, rememberSubject, bankConnection,
          resetSubjectRecords, readReplayHistory } from "./cloud-account.js?v=practice-navigation-1"
-import { cachedSharedQuestions, refreshSharedQuestions } from "./shared-bank.js?v=mock-exam-1"
+import { cachedSharedQuestions, refreshSharedQuestions } from "./shared-bank.js?v=mysql-exam-1"
 const PSID = "2121133349609480192"
 const practiceQuery = new URLSearchParams(location.search)
 const requestedProblemId = practiceQuery.get("problemSetProblemId")
@@ -64,6 +64,23 @@ function renderQuestionBlocks(blocks, blanks = null, name = "answer") {
     }
     return block.kind === "text" ? `<p class="question-text">${blanks ? renderInlineBlanks(block.text, blanks, state, name) : escapeHtml(block.text)}</p>` : ""
   }).join("")
+}
+
+function renderAnswerDetails(problem, hidden = false) {
+  if (!problem.referenceAnswer && !problem.explanation && !problem.explanationBlocks?.length) return ""
+  return `<details class="question-explanation"${hidden ? " hidden" : ""}>
+    <summary>参考答案与解析</summary>
+    ${problem.referenceAnswer ? `<p><strong>参考答案</strong> ${escapeHtml(problem.referenceAnswer)}</p>` : ""}
+    ${problem.explanation ? `<p>${escapeHtml(problem.explanation)}</p>` : ""}
+    ${problem.explanationBlocks?.length ? `<template>${renderQuestionBlocks(problem.explanationBlocks)}</template>` : ""}
+  </details>`
+}
+
+function openExplanationBlocks(event) {
+  if (event.target.open) {
+    const template = event.target.querySelector(":scope > template")
+    if (template) template.replaceWith(template.content)
+  }
 }
 
 const practiceScope = practiceQuery.get("scope") || ""
@@ -552,12 +569,15 @@ async function loadRecords() {
     $("page-body").innerHTML = rows.length ? `<ul class="exam-record-list">${rows.map(entry => {
         const r = entry.payload
         const mins = Math.floor((r.usedSeconds || 0) / 60), secs = (r.usedSeconds || 0) % 60
+        const score = Number.isFinite(r.maxScore)
+          ? (r.subjectivePending ? `客观题 ${r.objectiveScore} / ${r.objectiveMax} 分` : `${r.score} / ${r.maxScore} 分`)
+          : `${r.correct} / ${r.total}（${r.percent}%）`
         return `<li class="practice-card exam-record-card">
           <div class="exam-record-head"><strong>${escapeHtml(r.subject || "前端技术")} · 模拟试卷</strong>
-            <span class="exam-record-score">${r.correct} / ${r.total}（${r.percent}%）</span></div>
-          <p class="exam-record-meta">${recordTime(entry.edited_at)} · 用时 ${mins} 分 ${secs} 秒 · 答错 ${r.wrong} · 未作答 ${r.unanswered}</p>
+            <span class="exam-record-score">${escapeHtml(score)}</span></div>
+          <p class="exam-record-meta">${recordTime(entry.edited_at)} · 用时 ${mins} 分 ${secs} 秒 · 答错 ${r.wrong} · 未作答 ${r.unanswered}${r.subjectivePending ? " · 主观题待自评" : ""}</p>
           <p class="exam-record-sections">${(r.sections || []).map(sec =>
-            `<span>${escapeHtml(sec.title)} ${sec.correct}/${sec.total}</span>`).join("")}</p>
+            `<span>${escapeHtml(sec.title)} ${Number.isFinite(sec.maxPoints) ? `${sec.points}/${sec.maxPoints} 分` : `${sec.correct}/${sec.total}`}</span>`).join("")}</p>
         </li>`
       }).join("")}</ul>` : ""
   } catch (error) {
@@ -933,11 +953,7 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
         ${problem.options?.length ? `<ul>${problem.options.map(({ value, text }) =>
           `<li>${escapeHtml(value)}. ${escapeHtml(text)}</li>`).join("")}</ul>` : ""}
         ${problem.type === "COMPREHENSIVE" ? "" : '<p class="review-note">此题可查看导出的题面与选项。</p>'}`}
-      ${problem.referenceAnswer || problem.explanation ? `<details class="question-explanation">
-        <summary>参考答案与解析</summary>
-        ${problem.referenceAnswer ? `<p><strong>参考答案</strong> ${escapeHtml(problem.referenceAnswer)}</p>` : ""}
-        ${problem.explanation ? `<p>${escapeHtml(problem.explanation)}</p>` : ""}
-      </details>` : ""}
+      ${renderAnswerDetails(problem)}
     </section>
     <nav id="review-navigation" class="practice-card review-nav" aria-label="答题操作"></nav>`
 
@@ -1001,9 +1017,10 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
         setNavigation(questionList)
       } else if (!isReplay && answersChanged) showProgress()
     }, { signal })
+    const explanation = $("page-body").querySelector(".question-explanation")
+    explanation?.addEventListener("toggle", openExplanationBlocks, { signal })
     if (canAnswer) {
       const form = $("review-answer")
-      const explanation = $("page-body").querySelector(".question-explanation")
       const expected = isChoice ? problem.answerKeys || (problem.correctAnswer ? [problem.correctAnswer] : []) : blanks
       const inputs = [...form.querySelectorAll("input")]
       const markAnswer = answer => {
@@ -1081,6 +1098,12 @@ async function loadReviewProblem(id, { href, historyChanged } = {}) {
 }
 
 const MOCK_EXAM_PLANS = {
+  MySQL: [
+    ["TRUE_FALSE", "判断题", 10, 1],
+    ["SINGLE_CHOICE", "单项选择题", 10, 2],
+    ["PROGRAM_FILL_IN", "填空题", 2, 5],
+    ["COMPREHENSIVE", "主观题", 3],
+  ],
   Java: [
     ["TRUE_FALSE", "判断题", 20],
     ["SINGLE_CHOICE", "单项选择题", 20],
@@ -1093,6 +1116,8 @@ const MOCK_EXAM_PLANS = {
     ["PROGRAM_FILL_IN", "程序填空题", 3],
   ],
 }
+const mysqlSubjectivePoints = { "er-model": 10, transaction: 5, cascade: 5 }
+const mysqlTopicNames = { procedure: "存储过程", trigger: "触发器", "er-model": "E-R 图与逻辑模型", transaction: "事务", cascade: "级联" }
 const mockExamUrl = subject => "/?" + new URLSearchParams({ page: "mock-exam", subject })
 const shuffle = items => {
   const copy = [...items]
@@ -1108,7 +1133,17 @@ const examAnswerValid = problem => problem.type === "PROGRAM_FILL_IN"
 
 async function drawExamSections(subject, plan) {
   const drawn = await drawPracticeMockExam(subject)
-  if (drawn) return plan.map(([type]) => drawn.filter(problem => problem.subject === subject && problem.type === type))
+  if (drawn) {
+    const matching = drawn.filter(problem => problem.subject === subject)
+    if (subject === "MySQL") {
+      const topics = ["procedure", "trigger", "er-model", "transaction", "cascade"]
+      if (topics.some(topic => matching.filter(problem => problem.examTopic === topic).length !== 1)) {
+        throw new Error("MySQL 模拟卷的专题题库不足")
+      }
+    }
+    return plan.map(([type]) => matching.filter(problem => problem.type === type))
+  }
+  if (subject === "MySQL") throw new Error("MySQL 模拟卷暂时无法组卷")
 
   // Older databases can still assemble a paper through the shared catalog.
   try {
@@ -1174,23 +1209,26 @@ function loadExamImages(form) {
   }
 }
 
-function renderMockExamQuestion(problem, number) {
+function renderMockExamQuestion(problem, number, points) {
   const blanks = problem.blankAnswers || []
   const markerCount = (problem.blocks?.map(block => block.text || "").join("\n") || problem.content || "")
     .match(/【空\s*\d+】|_{2,}\s*\d+\s*_{2,}/g)?.length || 0
   const isFill = problem.type === "PROGRAM_FILL_IN"
+  const isSubjective = problem.type === "COMPREHENSIVE"
+  const stemText = text => isSubjective && points ? text.replace(/[（(]\s*\d+\s*分\s*[）)]/g, "") : text
+  const stemBlocks = problem.blocks?.map(block => block.kind === "text" ? { ...block, text: stemText(block.text) } : block)
   const inlineFill = isFill && markerCount === blanks.length
   const name = "q-" + problem.id
   return `<section class="practice-card mock-exam-question" id="exam-question-${problem.id}" data-exam-id="${problem.id}">
     <header class="mock-exam-question-top">
       <h3 tabindex="-1">第 ${number} 题</h3>
-      ${problem.chapter ? `<span class="mock-exam-question-chapter">${escapeHtml(problem.chapter)}</span>` : ""}
+      ${problem.chapter ? `<span class="mock-exam-question-chapter">${escapeHtml(mysqlTopicNames[problem.examTopic] || problem.chapter)}${points ? ` · ${points} 分` : ""}</span>` : ""}
       <span class="mock-exam-question-state" hidden></span>
     </header>
-    ${problem.blocks?.length ? `<div class="review-stem">${renderQuestionBlocks(problem.blocks, inlineFill ? blanks : null, name)}</div>`
+    ${stemBlocks?.length ? `<div class="review-stem">${renderQuestionBlocks(stemBlocks, inlineFill ? blanks : null, name)}</div>`
       : inlineFill ? `<div class="review-stem"><pre class="question-code">${renderInlineBlanks(problem.content, blanks, { index: 0 }, name)}</pre></div>`
-      : `<p class="review-stem">${escapeHtml(problem.content)}</p>`}
-    ${isFill
+      : `<p class="review-stem">${escapeHtml(stemText(problem.content))}</p>`}
+    ${isSubjective ? `<label class="mock-exam-written">作答<textarea name="${name}" rows="5" placeholder="填写答案或分析过程"></textarea></label>` : isFill
       ? (inlineFill ? "" : `<div class="fill-practice-inputs">${blanks.map((_, i) => `<label>第 ${i + 1} 空 <input type="text" name="${name}" autocomplete="off" spellcheck="false"></label>`).join("")}</div>`)
       : `<fieldset><legend class="visually-hidden">${problem.type === "MULTIPLE_CHOICE" ? "可选择多项" : "请选择一项"}</legend>
         ${problem.options.map(({ value, text }) => `<label class="mock-exam-option">
@@ -1198,7 +1236,7 @@ function renderMockExamQuestion(problem, number) {
           <b>${escapeHtml(value)}</b><span>${escapeHtml(text)}</span></label>`).join("")}
         </fieldset>`}
     <p class="mock-exam-reference" hidden></p>
-    ${problem.explanation ? `<details class="question-explanation" hidden><summary>参考答案与解析</summary><p>${escapeHtml(problem.explanation)}</p></details>` : ""}
+    ${renderAnswerDetails(problem, true)}
   </section>`
 }
 
@@ -1211,20 +1249,25 @@ async function loadMockExam(subject) {
     const plan = MOCK_EXAM_PLANS[subject]
     const drawn = await drawExamSections(subject, plan)
     if (!canUseSite()) return
+    const weighted = subject === "MySQL"
     let number = 0
-    const sections = plan.map(([, title, count], i) => {
+    const sections = plan.map(([, title, count, fixedPoints], i) => {
       const problems = drawn[i]
-      if (problems.length < count) throw new Error(`${title}题库需要 ${count} 道可判分题，目前有 ${problems.length} 道`)
-      return { title, picked: problems.map(problem => ({ problem, number: ++number })) }
+      if (problems.length !== count) throw new Error(`${title}需要 ${count} 道题，实际抽到 ${problems.length} 道`)
+      const picked = problems.map(problem => ({
+        problem, number: ++number, points: weighted ? fixedPoints ?? mysqlSubjectivePoints[problem.examTopic] : 1,
+      }))
+      return { title, picked, maxPoints: picked.reduce((sum, item) => sum + item.points, 0) }
     })
     const total = number
+    const maxScore = sections.reduce((sum, section) => sum + section.maxPoints, 0)
     status.textContent = ""
     body.innerHTML = `
       <form id="mock-exam" class="mock-exam-layout" novalidate>
         <header class="practice-card mock-exam-head">
           <h2>${escapeHtml(subject)}</h2>
           <ul class="mock-exam-types">
-            ${sections.map(({ title, picked }) => `<li>${title} <strong>${picked.length}</strong></li>`).join("")}
+            ${sections.map(({ title, picked, maxPoints }) => `<li>${title} <strong>${picked.length} 题${weighted ? ` · ${maxPoints} 分` : ""}</strong></li>`).join("")}
           </ul>
           <section id="mock-exam-result" class="mock-exam-result" tabindex="-1" aria-labelledby="mock-exam-result-title" hidden></section>
         </header>
@@ -1252,9 +1295,9 @@ async function loadMockExam(subject) {
           </details>
         </aside>
         <div class="mock-exam-main">
-          ${sections.map(({ title, picked }) => `<section class="mock-exam-section">
-            <h2>${title}<span>${picked.length} 题</span></h2>
-            ${picked.map(({ problem, number }) => renderMockExamQuestion(problem, number)).join("")}
+          ${sections.map(({ title, picked, maxPoints }) => `<section class="mock-exam-section">
+            <h2>${title}<span>${picked.length} 题${weighted ? ` · ${maxPoints} 分` : ""}</span></h2>
+            ${picked.map(({ problem, number, points }) => renderMockExamQuestion(problem, number, weighted ? points : 0)).join("")}
           </section>`).join("")}
           <footer class="practice-card mock-exam-foot">
             <button class="btn primary" type="submit">交卷</button>
@@ -1265,13 +1308,15 @@ async function loadMockExam(subject) {
       </form>`
     const form = $("mock-exam")
     loadExamImages(form)
-    const entries = new Map(sections.flatMap(section => section.picked.map(({ problem, number }) => {
+    form.querySelectorAll(".question-explanation").forEach(details => details.addEventListener("toggle", openExplanationBlocks))
+    const entries = new Map(sections.flatMap(section => section.picked.map(({ problem, number, points }) => {
       const card = $("exam-question-" + problem.id)
       return [problem.id, {
-        problem, number, card,
+        problem, number, points, card,
         marker: form.querySelector(`[data-exam-jump="${problem.id}"]`),
-        inputs: [...card.querySelectorAll("input")],
+        inputs: [...card.querySelectorAll("input, textarea")],
         isFill: problem.type === "PROGRAM_FILL_IN",
+        isSubjective: problem.type === "COMPREHENSIVE",
       }]
     })))
     const startedAt = Date.now()
@@ -1280,13 +1325,13 @@ async function loadMockExam(subject) {
       $("mock-exam-timer").textContent = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
     }
     const timer = setInterval(updateTimer, 1000)
-    const stateLabels = { empty: "未作答", partial: "部分作答", complete: "已作答", correct: "答对", wrong: "答错" }
+    const stateLabels = { empty: "未作答", partial: "部分作答", complete: "已作答", correct: "答对", wrong: "答错", review: "待自评", reviewed: "已自评" }
     function markQuestion(entry, state) {
       entry.marker.dataset.state = state
       entry.marker.setAttribute("aria-label", `第 ${entry.number} 题，${stateLabels[state]}`)
     }
     function readAnswer(entry) {
-      const values = entry.inputs.filter(input => entry.isFill || input.checked).map(input => input.value)
+      const values = entry.inputs.filter(input => entry.isFill || entry.isSubjective || input.checked).map(input => input.value)
       const attempted = values.some(value => value.trim())
       const complete = attempted && (!entry.isFill || values.every(value => value.trim()))
       return { values, attempted, complete }
@@ -1324,18 +1369,37 @@ async function loadMockExam(subject) {
       const normalizeBlank = value => value.replace(/\s+/g, "")
       let correctTotal = 0
       let wrongTotal = 0
-      const sectionScores = sections.map(({ title, picked }) => {
+      let unanswered = 0
+      const pending = []
+      const sectionScores = sections.map(({ title, picked, maxPoints }) => {
         let correct = 0
-        for (const { problem } of picked) {
+        let points = 0
+        for (const { problem, number, points: questionPoints } of picked) {
           const entry = entries.get(problem.id)
-          const { card, inputs, isFill } = entry
+          const { card, inputs, isFill, isSubjective } = entry
           const { values, attempted } = answers.get(problem.id)
+          if (!attempted) unanswered++
+          if (isSubjective) {
+            const outcome = attempted ? "review" : "empty"
+            if (attempted) pending.push({ problem, number, points: questionPoints })
+            card.dataset.state = outcome
+            markQuestion(entry, outcome)
+            const badge = card.querySelector(".mock-exam-question-state")
+            badge.textContent = stateLabels[outcome]
+            badge.hidden = false
+            card.querySelector(".question-explanation").hidden = false
+            inputs.forEach(input => { input.readOnly = true })
+            continue
+          }
           const expected = isFill ? problem.blankAnswers : problem.answerKeys
           const matches = isFill
             ? expected.every((value, i) => normalizeBlank(value) === normalizeBlank(values[i] || ""))
             : values.length === expected.length && values.every(value => expected.includes(value))
           const outcome = !attempted ? "empty" : matches ? "correct" : "wrong"
-          if (outcome === "correct") correct++
+          if (outcome === "correct") {
+            correct++
+            points += questionPoints
+          }
           if (outcome === "wrong") wrongTotal++
           card.dataset.state = outcome
           markQuestion(entry, outcome)
@@ -1371,30 +1435,89 @@ async function loadMockExam(subject) {
           }
         }
         correctTotal += correct
-        return { title, correct, total: picked.length }
+        return weighted ? { title, correct, total: picked.length, points, maxPoints } : { title, correct, total: picked.length }
       })
-      const unanswered = total - correctTotal - wrongTotal
-      try {
-        saveAccountRecord("exam", String(Date.now()), {
-          subject, correct: correctTotal, wrong: wrongTotal, unanswered, total,
-          percent: percent(correctTotal, total), sections: sectionScores,
-          usedSeconds: Math.floor((Date.now() - startedAt) / 1000),
-        })
-      } catch { toast("考试记录未保存，浏览器存储不可用") }
+      const examId = String(Date.now())
+      const record = {
+        subject, correct: correctTotal, wrong: wrongTotal, unanswered, total,
+        percent: percent(correctTotal, total), sections: sectionScores,
+        usedSeconds: Math.floor((Date.now() - startedAt) / 1000),
+      }
+      if (weighted) {
+        record.objectiveScore = sectionScores.reduce((sum, section) => sum + section.points, 0)
+        record.objectiveMax = maxScore - sectionScores.at(-1).maxPoints
+        record.maxScore = maxScore
+        record.score = record.objectiveScore
+        record.subjectivePending = pending.length > 0
+      }
+      const persist = () => {
+        try {
+          saveAccountRecord("exam", examId, record)
+          return true
+        } catch {
+          toast("考试记录未保存，浏览器存储不可用")
+          return false
+        }
+      }
+      persist()
       const result = $("mock-exam-result")
       result.innerHTML = `
         <h3 id="mock-exam-result-title">交卷完成</h3>
-        <div class="mock-exam-score">
+        ${weighted ? `<div class="mock-exam-score">
+          <strong>${record.objectiveScore}<span> / ${record.objectiveMax} 分</span></strong><span>客观题</span>
+        </div>
+        <p id="mock-exam-final-score" role="status">${pending.length ? "主观题待自评" : `总分 ${record.score} / ${maxScore} 分`}</p>` : `<div class="mock-exam-score">
           <strong>${correctTotal}<span> / ${total}</span></strong>
           <span>答对 ${percent(correctTotal, total)}%</span>
-        </div>
+        </div>`}
         <p>答错 ${wrongTotal} 题 · 未作答 ${unanswered} 题 · 用时 ${$("mock-exam-timer").textContent}</p>
         <ul class="mock-exam-types">${sectionScores.map(section =>
-          `<li>${section.title} <strong>${section.correct}/${section.total}</strong></li>`).join("")}</ul>`
+          `<li>${section.title} <strong>${weighted
+            ? section === sectionScores.at(-1) && pending.length ? "待自评" : `${section.points}/${section.maxPoints} 分`
+            : `${section.correct}/${section.total}`}</strong></li>`).join("")}</ul>
+        ${pending.length ? `<fieldset class="mock-exam-self-score">
+          <legend>主观题自评</legend>
+          ${pending.map(({ problem, number, points }) => `<label>
+            <a href="#exam-question-${problem.id}">第 ${number} 题 · ${mysqlTopicNames[problem.examTopic]}</a>
+            <input type="number" min="0" max="${points}" step="1" required aria-label="第 ${number} 题自评分">
+            <span>/ ${points} 分</span>
+          </label>`).join("")}
+          <button id="mock-exam-save-score" type="button" class="btn">保存自评分</button>
+        </fieldset>` : ""}`
+      if (pending.length) {
+        const selfScore = result.querySelector(".mock-exam-self-score")
+        const scores = [...selfScore.querySelectorAll("input")]
+        $("mock-exam-save-score").onclick = () => {
+          const invalid = scores.find(input => !input.checkValidity())
+          if (invalid) {
+            invalid.reportValidity()
+            return
+          }
+          const points = scores.reduce((sum, input) => sum + input.valueAsNumber, 0)
+          sectionScores.at(-1).points = points
+          record.score = record.objectiveScore + points
+          record.subjectivePending = false
+          if (!persist()) return
+          $("mock-exam-final-score").textContent = `总分 ${record.score} / ${maxScore} 分（主观题自评 ${points} / ${sectionScores.at(-1).maxPoints} 分）`
+          result.querySelector(".mock-exam-types li:last-child strong").textContent = `${points}/${sectionScores.at(-1).maxPoints} 分`
+          for (const [index, { problem, points }] of pending.entries()) {
+            const entry = entries.get(problem.id)
+            entry.card.dataset.state = "reviewed"
+            entry.card.querySelector(".mock-exam-question-state").textContent = `自评 ${scores[index].valueAsNumber} / ${points} 分`
+            markQuestion(entry, "reviewed")
+          }
+          const legend = $("mock-exam-legend").querySelector('[data-state="review"]')
+          if (legend) {
+            legend.dataset.state = "reviewed"
+            legend.textContent = "已自评"
+          }
+        }
+      }
       result.hidden = false
       form.querySelectorAll("button[type=submit]").forEach(button => { button.disabled = true })
       $("mock-exam-progress").textContent = "已交卷"
-      $("mock-exam-legend").innerHTML = '<span data-state="correct">答对</span><span data-state="wrong">答错</span><span data-state="empty">未作答</span>'
+      $("mock-exam-legend").innerHTML = '<span data-state="correct">答对</span><span data-state="wrong">答错</span><span data-state="empty">未作答</span>' +
+        (pending.length ? '<span data-state="review">待自评</span>' : "")
       result.focus({ preventScroll: true })
       $("page-view").scrollTop = 0
       window.scrollTo(0, 0)

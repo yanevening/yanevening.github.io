@@ -3,6 +3,7 @@ import { bankConnection } from "./cloud-account.js?v=practice-navigation-1"
 const table = "shared_practice_questions"
 const questionId = /^\d{1,32}$/
 const imageData = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
+const localQuestionImage = /^\/assets\/questions\/[0-9a-f]{24}\.(?:png|jpg)$/
 const choiceTypes = new Set(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE"])
 const types = new Set([...choiceTypes, "PROGRAM_FILL_IN", "COMPREHENSIVE", "IMPORTED_REVIEW"])
 const programmingTypes = new Set(["programming", "编程题"])
@@ -103,19 +104,23 @@ export function normalizeSharedQuestion(item, defaults = {}) {
       new Set(answerKeys).size !== answerKeys.length || (choiceTypes.has(type) && type !== "MULTIPLE_CHOICE" && answerKeys.length > 1)) {
     throw new Error("答案必须由有效且不重复的选项编号组成")
   }
-  const blocks = (item.blocks ?? []).map(block => {
+  const normalizeBlocks = list => (list ?? []).map(block => {
     if (block.kind === "image") {
-      if (typeof block.src !== "string" || block.src.length > 1800000 || !imageData.test(block.src)) {
-        throw new Error("共享配图须为 PNG 或 JPEG 的 Base64 data URL，编码后最多 1,800,000 字符")
+      if (typeof block.src !== "string" || block.src.length > 1800000 ||
+          !(imageData.test(block.src) || localQuestionImage.test(block.src))) {
+        throw new Error("共享配图须为受支持的站内图片或 PNG、JPEG Base64 图片")
       }
       return { kind: "image", src: block.src, alt: text(block.alt ?? "", "图片说明", 200, false) }
     }
     if (!["text", "code", "heading"].includes(block.kind)) throw new Error("未知的题面内容类型")
     return { kind: block.kind, text: text(block.text, "题面内容", 40000) }
   })
+  const blocks = normalizeBlocks(item.blocks)
+  const explanationBlocks = normalizeBlocks(item.explanationBlocks)
   if (!content && !blocks.length) throw new Error("题面不能为空")
   const question = { id, subject, chapter, title, label, type, content, options, answerKeys }
   if (blocks.length) question.blocks = blocks
+  if (explanationBlocks.length) question.explanationBlocks = explanationBlocks
   for (const key of ["referenceAnswer", "explanation"]) {
     if (item[key] != null) question[key] = text(item[key], key === "explanation" ? "解析" : "参考答案", 16000, false)
   }
